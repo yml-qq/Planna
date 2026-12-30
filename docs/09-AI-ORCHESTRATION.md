@@ -1,6 +1,6 @@
 # 09｜AI Orchestrator、工具调用、提示词及模型评估架构
 
-> AGT-00.1 生效说明：本文件的 C# `PlanStore`/`ActionExecutor` 与远端计划流程描述既有服务端 AI API 的兼容边界。新增桌面 Agent 按 ADR-028～030 在本地 Rust 编排、审批和提交；.NET 负责现有规则型 AI API 与拟扩的模型 Gateway。详细实施契约见 `docs/ai-agent/AI-AGENT-MASTER-SPEC.md` V2.1。服务端 PostgreSQL 当前保存明文任务/笔记。
+> AGT-01 状态说明：新增桌面 Agent 按 ADR-028～030 在本地 Rust 编排、审批和提交；.NET 负责现有规则型 AI API 与已实现的模型 Gateway。详细实施契约见 `docs/ai-agent/AI-AGENT-MASTER-SPEC.md` V2.1。服务端 PostgreSQL 当前保存明文任务/笔记。
 
 ## 1. 设计原则
 
@@ -8,11 +8,11 @@
 
 ## 2. 模块边界
 
-以下是逻辑能力清单，不能全当成现有代码。现有 `RuleBasedParseProvider`、`RuleBasedBreakdownProvider`、`RuleBasedPlanScheduler` 与 `/ai/parse|breakdowns|plans|consent` 是服务端规则型能力；通用 LLM、流式 Gateway、本地 Agent Runtime/Tool Registry 尚待 AGT-01～07。桌面 Agent 的 ContextBuilder、Tool Registry、PlanStore、ActionExecutor 优先位于 `apps/desktop/core/src/agent/`，不能循环调用单项 Tauri 命令执行批量操作。
+以下是逻辑能力清单，不能全当成现有代码。现有 `RuleBasedParseProvider`、`RuleBasedBreakdownProvider`、`RuleBasedPlanScheduler` 与 `/ai/parse|breakdowns|plans|consent` 是服务端规则型能力；.NET Gateway 已有 Mock/OpenAI 兼容 Provider、`/ai/inference|config|capabilities|usage` 和流式 SSE。本地 Agent Runtime/Tool Registry 仍待后续阶段。桌面 Agent 的 ContextBuilder、Tool Registry、PlanStore、ActionExecutor 优先位于 `apps/desktop/core/src/agent/`，不能循环调用单项 Tauri 命令执行批量操作。
 
 - `IntentRouter`：规则/轻量模型先识别 create/edit/search/plan/reflect；对含糊语句可返回 clarification。
 - `ContextBuilder`：最小化 context，传用户当前时区、明确授权任务 ID、固定日程和偏好，不全量上传历史。
-- `ModelGateway`：Provider 接口、超时、重试、退避、限流、输出 token 上限、成本记录、敏感字段脱敏。
+- `ModelGateway`：现有 .NET `AiGatewayService` + `IAiInferenceProvider`、Mock/OpenAI 兼容 Provider、超时/取消、限流、输出 token 参数、准入预留与实际用量记录。供应商切换、自动重试/退避与敏感字段自动脱敏仍是后续能力，不可视为现有保证。
 - `StructuredOutputValidator`：JSON Schema + 领域规则，拒绝额外字段/不合法 date/tz/被禁止的 action。
 - `SchedulingEngine`：独立确定性规划器，计算时间可行性；模型不给自己“可用时间”的最终解释权。
 - `PlanStore`：草案、hash、TTL、来源版本、允许操作。
@@ -21,7 +21,7 @@
 
 ## 3. C# 接口草案
 
-本节接口是 .NET Gateway/既有远端 API 的示意，不代表桌面本地 Agent 的写入权威。
+现有 .NET Gateway 的实际接口是 `IAiInferenceProvider`（`CompleteAsync`/`StreamAsync`）、`IAiGatewayService` 和 `AiGatewayUsageStore`；下方旧接口只是历史设计示意，不代表可调用的源码类型或桌面本地 Agent 的写入权威。
 
 ```csharp
 public interface IAiProvider
@@ -35,7 +35,7 @@ public interface IAiProvider
 public enum AiIntent { ParseTask, BreakDownTask, PlanSchedule, ReviewWeek }
 ```
 
-`AiRequest` 应包含 trace_id、脱敏上下文、模型策略、预算、允许工具列表；Provider 绝不能接收数据库连接池。代码示意不是完整可编译项目，需在 implementation task 中补充类型定义。
+当前 `AiGatewayInferenceRequest` 使用固定 `purpose/model/allowed_scopes/data/response_format/response_schema/max_output_tokens`，不接受工具列表。Provider 只接收经过 Gateway 校验的消息，不接收数据库连接池；代码示意不是完整可编译项目。
 
 ## 4. 工具注册及最小权限
 
@@ -110,7 +110,7 @@ Prompt 包括语境、权限和执行规则，但防护必须在服务端程序�
 
 - schema_invalid：最多一次修复或切回规则解析；不盲目多次扣费。
 - provider_timeout：超时显示“手动创建”，保存原输入草稿。
-- token_budget_exceeded：摘要截断或要求用户缩小范围，不静默丢上下文。
+- `BUDGET_EXCEEDED`：拒绝新调用；不能先截断并默默重试。现有每日 token/费用数是准入额度：对并发调用串行预留估算量，完成后记录 Provider 实际用量；实际量可能超过预留与当日额度，随后调用被拒绝，供应商费用没有硬封顶保证。
 - stale_plan：向用户解释“部分任务已有变化”，重新预览。
 - policy_denied：明确缺少授权，无诱导授权。
 - repeated_tool_calls：限定最大轮数/每轮工具数/总预算，防止循环和账单失控。
@@ -133,3 +133,5 @@ Prompt 包括语境、权限和执行规则，但防护必须在服务端程序�
 ## 11. 成本管理与监控
 
 按任务分类建立 provider/model 允许列表；先规则解析，必要时模型路由；请求级 token/cost/latency 记录；每用户每日 AI 额度；服务端并发/熔断；带版本的 prompt 缓存仅用于不含个人敏感内容的公共模板。看板关注 AI 成功率、字段校正率、计划被接受率、错误执行率、模型成本/活跃用户。任何大规模提示词升级先跑离线评测和灰度。
+
+现有 Gateway 的 `limits.budget_policy=admission`，`max_calls_per_day/max_tokens_per_day/max_cost_per_day` 控制调用准入，不承诺绝对费用上限。`json_object` SSE 在完整输出通过 JSON Schema 后才发送模型内容；校验失败只发安全错误。既有 `/ai/parse|breakdowns|plans` 的规则 Provider 显式声明本地运行；遗漏 `UsesExternalModel` 声明的新 Provider 默认按外部模型校验 `gateway_scopes`。

@@ -188,13 +188,13 @@ AGT-00.1 契约状态：`/ai/parse|plans|breakdowns|consent` 是现有 .NET 服�
 **AGT-01 Gateway（已实现并登记 OpenAPI）：**
 - `GET /ai/capabilities`：鉴权后返回 provider/model 能力、数据类别、scope、限额和当前用户每日预算用量；不返回密钥或内部端点。
 - `GET /ai/config`：返回安全的模型能力/策略/价格配置；不返回 API key、Authorization 头或内部 base URL。
-- `POST /ai/inference`：服务端鉴权 → 数据类别/scope 精确匹配 → 持久化 `gateway_scopes` 校验 → 原子每日调用/token/费用预算预留 → Provider 调用。`stream=true` 返回 SSE `start/delta/usage/final/error`；非流式返回结构化或文本结果。缺失、空、未知、撤销或不匹配的 `allowed_scopes` 一律 `403 AI_SCOPE_DENIED`，不调用 Provider、不扣预算。
+- `POST /ai/inference`：服务端鉴权 → 数据类别/scope 精确匹配 → 持久化 `gateway_scopes` 校验 → 原子每日调用/token/费用**准入预留** → Provider 调用。`limits.budget_policy=admission`：同一 owner 的预留串行化；完成后按 Provider 报告的实际用量计入当日，超预估可使 `tokens_used/cost_used` 高于每日准入值，后续调用返回 `429 BUDGET_EXCEEDED`。它不是供应商账单的硬上限，失败且用量未知时不能推断免费。`stream=true` 返回 SSE `start/delta/usage/final/error`；`json_object` 在完整结果通过 JSON Schema 校验前不发送任何 `delta`，无效结果仅发送安全 `error`；`text` 可增量发送。非流式返回结构化或文本结果。缺失、空、未知、撤销或不匹配的 `allowed_scopes` 一律 `403 AI_SCOPE_DENIED`，不调用 Provider、不扣预算。
 - `POST /ai/inference/{id}/cancel`：仅 owner 可取消进行中的推理；未知/已完成/其他 owner 返回 `404 INFERENCE_NOT_FOUND`；客户端断线会取消 Provider 流并记录 `disconnected`。
 - `GET /ai/usage`：只返回当前 owner 的脱敏用量记录与每日汇总（request_id、purpose、provider、model、tokens、cost、status、latency），不保存/不返回 prompt、输入、输出或密钥。
 - 数据类别与 scope 一一映射：`user_input → input.current`、`task_projection → tasks.read`、`note_content → notes.content`、`calendar_free_slots → calendar.read`；`goals.read` 用于既有目标拆解路由的外部 Provider 门禁。请求中的 `allowed_scopes` 必须与实际载荷类别精确相等，且全部包含在服务端持久化 `gateway_scopes` 中。
 - `PUT /ai/consent` 在保留旧 `allowed_scopes` 的同时支持 `gateway_scopes`；更新未携带或携带空 `gateway_scopes` 时按默认拒绝清空云传输许可。缺少必需 scope 时仍返回 `403 AI_SCOPE_DENIED`。
 - Provider 通过 `IAiInferenceProvider` 抽象：`openai_compatible`（OpenAI/DeepSeek/Qwen/本地兼容 `/chat/completions`）与 `mock`（仅开发/测试，绝不被真实 Provider 自动回退）。能力、价格、超时、每日调用/token/费用上限由服务端配置；密钥只在服务端配置/Secret 中使用，日志仅记录 request_id、provider、model、状态、token/延迟/错误码。
-- 既有规则型 `/ai/parse|breakdowns|plans` 及目标拆解继续使用本地规则实现；若未来替换为 `UsesExternalModel=true` 的外部 Provider，必须先获得对应持久化 gateway scope（parse：`input.current`；breakdown：`tasks.read` + 可选 `input.current`；plan：`tasks.read`+`calendar.read`；goal preview：`goals.read` + 可选 `input.current`），否则 `403 AI_SCOPE_DENIED`，Provider 不会被调用。
+- 既有规则型 `/ai/parse|breakdowns|plans` 及目标拆解继续使用本地规则实现，规则型 Provider 显式声明 `UsesExternalModel=false`。其他 Provider 即使遗漏声明也默认视为外部模型，必须先获得对应持久化 gateway scope（parse：`input.current`；breakdown：`tasks.read` + 可选 `input.current`；plan：`tasks.read`+`calendar.read`；goal preview：`goals.read` + 可选 `input.current`），否则 `403 AI_SCOPE_DENIED`，Provider 不会被调用。
 - Gateway 错误码：`AI_DISABLED(503)`、`AI_SCOPE_DENIED(403)`、`BUDGET_EXCEEDED(429)`、`MODEL_NOT_ALLOWED(422)`、`MODEL_CAPABILITY_UNSUPPORTED(422)`、`CONTEXT_LIMIT_EXCEEDED(422)`、`MODEL_SCHEMA_INVALID(502)`、`PROVIDER_ERROR(502)`、`PROVIDER_UNAVAILABLE(503)`、`MODEL_TIMEOUT(504)`、`INFERENCE_CANCELLED(409)`、`RATE_LIMITED(429)`、`INFERENCE_NOT_FOUND(404)`。
 
 ### POST /ai/parse

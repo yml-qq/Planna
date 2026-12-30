@@ -17,6 +17,7 @@ internal static class HttpAiGatewaySmoke
         await TestConsentScopesAndNormalAsync(db);
         await TestPromptInjectionAndRecordingAsync(db);
         await TestProviderAndSchemaFailuresAsync(db);
+        await TestStructuredStreamValidationAsync(db);
         await TestTimeoutAndStreamingCancellationAsync(db);
         await TestBudgetAsync(db);
         await TestCapabilitiesAndModelConfigAsync(db);
@@ -65,6 +66,7 @@ internal static class HttpAiGatewaySmoke
                 root.GetProperty("provider").GetString() != "mock" ||
                 root.GetProperty("models")[0].GetProperty("id").GetString() != "mock-model" ||
                 root.GetProperty("limits").GetProperty("max_calls_per_day").GetInt32() != 100 ||
+                root.GetProperty("limits").GetProperty("budget_policy").GetString() != "admission" ||
                 !root.GetProperty("scopes").EnumerateArray().Select(x => x.GetString()).Contains("input.current"))
                 throw new InvalidOperationException("Gateway config projection mismatch.");
         }
@@ -378,6 +380,58 @@ internal static class HttpAiGatewaySmoke
             throw new InvalidOperationException("Gateway failure usage accounting mismatch.");
     }
 
+    private static async Task TestStructuredStreamValidationAsync(NpgsqlConnection db)
+    {
+        var (owner, session) = await CreateUserAsync(db, "agt01-structured-stream");
+        var scripted = ScriptedInferenceProvider.WithModel();
+        var output = "{\"title\":123,\"secret\":\"SYNTHETIC_INVALID_OUTPUT\"}";
+        scripted.StreamHandler = (_, _) => StructuredEvents(output);
+        await using var factory = CreateFactory(db, MockSettings(), services =>
+        {
+            services.RemoveAll<IAiInferenceProvider>();
+            services.AddSingleton<IAiInferenceProvider>(scripted);
+        });
+        using var client = factory.CreateClient();
+        var token = IssueToken(factory, owner, session);
+        await GrantConsentAsync(client, token, "input.current");
+        const string schema = "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"title\"],\"properties\":{\"title\":{\"type\":\"string\"}}}";
+        async Task<List<SseEvent>> RequestAsync()
+        {
+            using var response = await SendJsonAsync(client, HttpMethod.Post, "/ai/inference", token,
+                InferenceRequest("task_capture", ["input.current"], UserInputData("synthetic"),
+                    stream: true, responseSchema: schema));
+            Check(response, HttpStatusCode.OK);
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+            return await ReadAllSseAsync(reader, CancellationToken.None);
+        }
+
+        var invalid = await RequestAsync();
+        if (invalid.Count != 2 || invalid[0].Event != "start" || invalid[1].Event != "error" ||
+            invalid.Any(x => x.Event == "delta") ||
+            invalid.Any(x => x.Data.Contains("SYNTHETIC_INVALID_OUTPUT", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Invalid structured output leaked into SSE.");
+        using (var error = JsonDocument.Parse(invalid[1].Data))
+            if (error.RootElement.GetProperty("error").GetProperty("code").GetString() != "MODEL_SCHEMA_INVALID")
+                throw new InvalidOperationException("Invalid structured output did not emit a safe schema error.");
+
+        output = "{\"title\":\"synthetic valid\"}";
+        var valid = await RequestAsync();
+        if (valid.Select(x => x.Event).SequenceEqual(["start", "delta", "usage", "final"]) is false)
+            throw new InvalidOperationException("Valid structured output was not released after validation.");
+        using var delta = JsonDocument.Parse(valid[1].Data);
+        if (delta.RootElement.GetProperty("delta").GetString() != output)
+            throw new InvalidOperationException("Validated structured delta mismatch.");
+    }
+
+    private static async IAsyncEnumerable<AiProviderStreamEvent> StructuredEvents(string output)
+    {
+        yield return new AiProviderStreamEvent(AiStreamEventKind.Delta, output[..(output.Length / 2)]);
+        await Task.Yield();
+        yield return new AiProviderStreamEvent(AiStreamEventKind.Delta, output[(output.Length / 2)..]);
+        yield return new AiProviderStreamEvent(AiStreamEventKind.Completed,
+            Result: new AiInferenceProviderResult(output, "stop", new AiProviderUsage(10, 5, true)));
+    }
+
     private static async Task TestTimeoutAndStreamingCancellationAsync(NpgsqlConnection db)
     {
         // Timeout
@@ -472,11 +526,10 @@ internal static class HttpAiGatewaySmoke
             var foreignToken = IssueToken(factory, foreign, foreignSession);
             await GrantConsentAsync(client, token, "input.current");
 
-            const string schema = "{\"type\":\"object\",\"required\":[\"title\"],\"properties\":{\"title\":{\"type\":\"string\"}}}";
             using var request = new HttpRequestMessage(HttpMethod.Post, "/ai/inference")
             {
                 Content = new StringContent(InferenceRequest("task_capture", ["input.current"],
-                    UserInputData("synthetic cancel"), stream: true, responseSchema: schema),
+                    UserInputData("synthetic cancel"), stream: true, responseFormat: "text"),
                     Encoding.UTF8, "application/json")
             };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -533,7 +586,7 @@ internal static class HttpAiGatewaySmoke
             using var request = new HttpRequestMessage(HttpMethod.Post, "/ai/inference")
             {
                 Content = new StringContent(InferenceRequest("task_capture", ["input.current"],
-                    UserInputData("synthetic disconnect"), stream: true),
+                    UserInputData("synthetic disconnect"), stream: true, responseFormat: "text"),
                     Encoding.UTF8, "application/json")
             };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -643,6 +696,51 @@ internal static class HttpAiGatewaySmoke
             var response = await SendJsonAsync(client, HttpMethod.Post, "/ai/inference", token,
                 InferenceRequest("task_capture", ["input.current"], UserInputData("synthetic")));
             await AssertErrorAsync(response, HttpStatusCode.TooManyRequests, "BUDGET_EXCEEDED");
+        }
+        // The policy admits estimated reservations, then counts larger provider-reported usage.
+        // Concurrent admitted calls can overshoot; subsequent admissions must be denied.
+        {
+            var (owner, session) = await CreateUserAsync(db, "agt01-budget-overage");
+            var settings = MockSettings().ToDictionary(x => x.Key, x => x.Value);
+            settings["AI_GATEWAY_MAX_TOKENS_PER_DAY"] = "500";
+            settings["AI_GATEWAY_MAX_COST_PER_DAY"] = "0.0001";
+            var started = 0;
+            var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var scripted = ScriptedInferenceProvider.WithModel();
+            scripted.CompleteHandler = async (_, _) =>
+            {
+                if (Interlocked.Increment(ref started) == 2) bothStarted.TrySetResult();
+                await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                return new AiInferenceProviderResult("{\"title\":\"synthetic\"}", "stop",
+                    new AiProviderUsage(1000, 1000, true));
+            };
+            await using var factory = CreateFactory(db, settings, services =>
+            {
+                services.RemoveAll<IAiInferenceProvider>();
+                services.AddSingleton<IAiInferenceProvider>(scripted);
+            });
+            using var client = factory.CreateClient();
+            var token = IssueToken(factory, owner, session);
+            await GrantConsentAsync(client, token, "input.current");
+            var body = InferenceRequest("task_capture", ["input.current"], UserInputData("synthetic"),
+                maxOutputTokens: 1);
+            var responses = await Task.WhenAll(
+                SendJsonAsync(client, HttpMethod.Post, "/ai/inference", token, body),
+                SendJsonAsync(client, HttpMethod.Post, "/ai/inference", token, body));
+            if (responses.Any(x => x.StatusCode != HttpStatusCode.OK) || scripted.CompleteCalls != 2)
+                throw new InvalidOperationException("Concurrent admission did not account for reservations.");
+            foreach (var response in responses) response.Dispose();
+            var third = await SendJsonAsync(client, HttpMethod.Post, "/ai/inference", token, body);
+            await AssertErrorAsync(third, HttpStatusCode.TooManyRequests, "BUDGET_EXCEEDED");
+            if (scripted.CompleteCalls != 2 || await CountUsageRowsAsync(db, owner) != 2)
+                throw new InvalidOperationException("Actual usage overage did not block later admissions.");
+            var usageResponse = await SendJsonAsync(client, HttpMethod.Get, "/ai/usage", token, null);
+            Check(usageResponse, HttpStatusCode.OK);
+            using var usage = JsonDocument.Parse(await usageResponse.Content.ReadAsStringAsync());
+            var today = usage.RootElement.GetProperty("today");
+            if (today.GetProperty("tokens_used").GetInt32() != 4000 ||
+                today.GetProperty("cost_used").GetDecimal() <= 0.0001m)
+                throw new InvalidOperationException("Provider actual usage was not reported above admission quota.");
         }
     }
 

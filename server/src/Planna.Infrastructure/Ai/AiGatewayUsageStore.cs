@@ -68,6 +68,8 @@ public sealed class AiGatewayUsageStore(string connectionString, TimeProvider cl
             new { Owner = ownerId }, transaction, cancellationToken: ct));
         if (active != 1) throw new AiGatewayException(401, "ACCOUNT_DELETED", false);
 
+        // Admission quota: serialize reservations per owner and count actual usage after completion.
+        // Provider-reported usage can exceed a reservation, so this is not a hard spend cap.
         var aggregate = await connection.QuerySingleAsync<UsageAggregateRow>(new CommandDefinition("""
             SELECT count(*)::int AS "Calls",
                 COALESCE(SUM(CASE WHEN status IN ('completed','invalid_output') THEN total_tokens
@@ -120,12 +122,16 @@ public sealed class AiGatewayUsageStore(string connectionString, TimeProvider cl
         var now = clock.GetUtcNow();
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await connection.ExecuteAsync(new CommandDefinition(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@Key, 0))",
+            new { Key = "ai-budget:" + ownerId.ToString("N") }, transaction, cancellationToken: ct));
         await connection.ExecuteAsync(new CommandDefinition("""
             UPDATE ai_gateway_usage
             SET status=@Status, error_code=@ErrorCode, input_tokens=@InputTokens,
                 output_tokens=@OutputTokens, total_tokens=@TotalTokens, cost_amount=@CostAmount,
                 cost_source=@CostSource, latency_ms=@LatencyMs, updated_at=@Now
-            WHERE owner_id=@Owner AND request_id=@Request
+            WHERE owner_id=@Owner AND request_id=@Request AND status='pending'
             """, new
         {
             Owner = ownerId,
@@ -139,7 +145,8 @@ public sealed class AiGatewayUsageStore(string connectionString, TimeProvider cl
             completion.CostSource,
             completion.LatencyMs,
             Now = now.UtcDateTime
-        }, cancellationToken: ct));
+        }, transaction, cancellationToken: ct));
+        await transaction.CommitAsync(ct);
     }
 
     public async Task<AiGatewayBudgetSnapshot> GetBudgetAsync(Guid ownerId, CancellationToken ct)

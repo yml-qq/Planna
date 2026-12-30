@@ -9,6 +9,7 @@ namespace Planna.Infrastructure.Ai;
 // It never interprets instructions and never mutates data; output is a draft for user confirmation.
 public sealed partial class RuleBasedParseProvider : IAiParseProvider
 {
+    public bool UsesExternalModel => false;
     public Task<AiParseResponse> ParseAsync(AiParseInput input, CancellationToken ct)
     {
         var text = input.Text.Trim();

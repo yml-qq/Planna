@@ -24,6 +24,7 @@ internal static class HttpAiLegacyGateSmoke
         await ExecAsync(db, "INSERT INTO tasks(id,owner_id,list_id,title,version) VALUES($1,$2,$3,'Synthetic task',1)", task, owner, list);
         await ExecAsync(db, "INSERT INTO goals(id,owner_id,title,description) VALUES($1,$2,'Synthetic goal','synthetic goal body')", goal, owner);
 
+        // These providers intentionally omit UsesExternalModel; the interface must fail closed.
         var externalParse = new ExternalParseProvider();
         var externalBreakdown = new ExternalBreakdownProvider();
         var externalPlanner = new ExternalPlanner();
@@ -131,7 +132,6 @@ internal static class HttpAiLegacyGateSmoke
 
     private sealed class ExternalParseProvider : IAiParseProvider
     {
-        public bool UsesExternalModel => true;
         public int Calls;
         public Task<AiParseResponse> ParseAsync(AiParseInput input, CancellationToken ct)
         {
@@ -143,7 +143,6 @@ internal static class HttpAiLegacyGateSmoke
 
     private sealed class ExternalBreakdownProvider : IAiBreakdownProvider
     {
-        public bool UsesExternalModel => true;
         public int Calls;
         public IReadOnlyList<BreakdownStepView> Generate(string title, string? guidance)
         {
@@ -154,7 +153,6 @@ internal static class HttpAiLegacyGateSmoke
 
     private sealed class ExternalPlanner : IPlanScheduler
     {
-        public bool UsesExternalModel => true;
         public int Calls;
         public PlanSchedule Build(IReadOnlyList<SchedulableTask> tasks, DateTimeOffset rangeStart,
             DateTimeOffset rangeEnd, IReadOnlyList<ExistingBlock> existing)

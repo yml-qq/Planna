@@ -182,9 +182,12 @@ public sealed class AiGatewayService(
                 if (item.Kind == AiStreamEventKind.Delta && !string.IsNullOrEmpty(item.Delta))
                 {
                     text.Append(item.Delta);
-                    seq++;
-                    await emit(new AiGatewayStreamEvent("delta",
-                        new AiGatewayStreamDelta(prepared.RequestId, seq, item.Delta)), ct);
+                    if (prepared.ResponseFormat != AiGatewayResponseFormats.JsonObject)
+                    {
+                        seq++;
+                        await emit(new AiGatewayStreamEvent("delta",
+                            new AiGatewayStreamDelta(prepared.RequestId, seq, item.Delta)), ct);
+                    }
                 }
                 else if (item.Kind == AiStreamEventKind.Completed)
                 {
@@ -214,6 +217,9 @@ public sealed class AiGatewayService(
             await FinalizeAsync(prepared, ownerId, "completed", null, usageView,
                 stopwatch.ElapsedMilliseconds, "estimated");
             finalized = true;
+            if (prepared.ResponseFormat == AiGatewayResponseFormats.JsonObject)
+                await emit(new AiGatewayStreamEvent("delta",
+                    new AiGatewayStreamDelta(prepared.RequestId, 1, finalText)), ct);
             await emit(new AiGatewayStreamEvent("usage",
                 new AiGatewayStreamUsage(prepared.RequestId, UsageView(usageView))), ct);
             await emit(new AiGatewayStreamEvent("final", response), ct);

@@ -292,6 +292,8 @@ Provider capabilities 建议包含：structured_output、tool_calling、streamin
 
 重试只针对可重试传输错误和有限模型格式修复，必须计入预算。模型请求 xid 与费用记录关联；网络超时后若供应商是否计费未知，标记 unknown，不随意假定免费。密钥仅驻留服务端 Secret 或用户自带模型的系统安全凭据库，渲染层与日志不可读。
 
+AGT-01 .NET Gateway 的每日 token/费用 `max_*_per_day` 采用 `budget_policy=admission`：同一 owner 串行预留估计量，完成后记录实际量。实际量可能高于预留及当日额度，后续调用会被拒绝；该额度不是供应商账单硬上限。不得将本地 Run 预算建议解释成远端费用硬封顶。
+
 ---
 
 ## 7. Context Builder 与数据访问
@@ -709,17 +711,17 @@ Vue 通过 typed invoke 以及受限 Tauri Channel/Events 接收增量状态。�
 
 ### 15.3 云端接口建议
 
-现有 `Planna.Api/Ai/AiEndpoints.cs` 与 `spec/openapi.yaml` 已有 `/ai/parse`、`/ai/consent`、`/ai/tasks/{taskId}/breakdowns`、`/ai/breakdowns/{draftId}`、`/ai/breakdowns/{draftId}/apply`、`/ai/plans`、`/ai/plans/{planId}/apply`、目标拆解预览；这些是**已存在的远端规则型 AI/业务路由**，继续兼容。以下 Gateway 路由只是 AGT-01 拟定契约，须先在现有 `/ai` group 中与 OpenAPI 一起定稿，不能误读成现成 `/v1/ai` 实现：
+现有 `Planna.Api/Ai/AiEndpoints.cs` 与 `spec/openapi.yaml` 已有 `/ai/parse`、`/ai/consent`、`/ai/tasks/{taskId}/breakdowns`、`/ai/breakdowns/{draftId}`、`/ai/breakdowns/{draftId}/apply`、`/ai/plans`、`/ai/plans/{planId}/apply`、目标拆解预览；这些是**已存在的远端规则型 AI/业务路由**，继续兼容。AGT-01 Gateway 路由已在现有 `/ai` group 实现：
 
 | Method | Path | 职责 |
 |---|---|---|
-| GET | /ai/capabilities | 模型/功能能力和用户额度；拟增 |
-| POST | /ai/inference | 单次结构化推理或流式推理；拟增 |
-| POST | /ai/inference/{id}/cancel | 可取消时停止推理；拟增 |
-| GET | /ai/usage | 用户自己的脱敏用量；拟增 |
-| GET | /ai/config | 公共模型/策略信息，不返回密钥；拟增 |
+| GET | /ai/capabilities | 模型/功能能力和用户准入额度 |
+| POST | /ai/inference | 单次结构化推理或流式推理 |
+| POST | /ai/inference/{id}/cancel | 可取消时停止推理 |
+| GET | /ai/usage | 用户自己的脱敏用量 |
+| GET | /ai/config | 模型/策略信息，不返回密钥 |
 
-流式建议 SSE，返回 request_id、delta/tool_call、usage、final/error；对断线明确取消或回收策略。现有远端 apply API 仍存在，但**新桌面 Agent** 不经它提交本地操作。跨设备 Run 恢复另立 ADR，不得在两端同时提交。API 全部认证、限流、HTTPS，服务端不能只信客户端 scope 声明；本地传输许可与服务端 consent 均需有效。
+现有流式接口采用 SSE `start/delta/usage/final/error`，不输出 `tool_call`。`json_object` 的内容在完整 JSON Schema 校验前不发送，校验失败只发安全错误。现有远端 apply API 仍存在，但**新桌面 Agent** 不经它提交本地操作。跨设备 Run 恢复另立 ADR，不得在两端同时提交。API 全部认证、限流、HTTPS，服务端不能只信客户端 scope 声明；本地传输许可与服务端 consent 均需有效。
 
 ---
 

@@ -6,6 +6,7 @@ namespace Planna.Infrastructure.Ai;
 // time blocks become conflicts and are not scheduled. Max 20 operations per plan (contract).
 public sealed class RuleBasedPlanScheduler : IPlanScheduler
 {
+    public bool UsesExternalModel => false;
     private const int MaxOperations = 20;
 
     public PlanSchedule Build(IReadOnlyList<SchedulableTask> tasks, DateTimeOffset rangeStart,

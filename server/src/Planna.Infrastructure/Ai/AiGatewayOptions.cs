@@ -125,7 +125,7 @@ public sealed class AiGatewayOptions
         model.Currency);
 
     public AiGatewayLimitsView ToLimitsView() => new(
-        MaxCallsPerDay, MaxTokensPerDay, MaxCostPerDay, Currency, TimeoutMs);
+        "admission", MaxCallsPerDay, MaxTokensPerDay, MaxCostPerDay, Currency, TimeoutMs);
 
     public IReadOnlyList<AiGatewayModelView> ToModelViews() =>
         ModelDescriptors.Select(ToModelView).ToList();

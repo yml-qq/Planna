@@ -2540,7 +2540,7 @@ paths:
       tags: [AI]
       operationId: createAiInference
       description: |
-        Run one controlled model inference after server-side authentication, persisted gateway consent, payload/scope exact-match validation and atomic daily call/token/cost budget reservation. The request payload is typed by data category (user_input, task_projection, note_content, calendar_free_slots); server validation requires allowed_scopes to exactly equal the scopes of the present categories and to be granted in persisted gateway_scopes. Provider credentials stay server-side; prompts and outputs are never logged. Non-streaming returns JSON; stream=true returns SSE events start, delta(s), usage, final, or error (data payloads match ./ai-gateway-stream-event.schema.json). Error codes include AI_DISABLED (503), AI_SCOPE_DENIED (403), BUDGET_EXCEEDED (429), MODEL_NOT_ALLOWED/MODEL_CAPABILITY_UNSUPPORTED/CONTEXT_LIMIT_EXCEEDED (422), MODEL_SCHEMA_INVALID/PROVIDER_ERROR (502), PROVIDER_UNAVAILABLE (503), MODEL_TIMEOUT (504), INFERENCE_CANCELLED (409), RATE_LIMITED (429). Client disconnect cancels provider streaming and finalizes usage as disconnected.
+        Run one controlled model inference after server-side authentication, persisted gateway consent, payload/scope exact-match validation and atomic daily call/token/cost admission reservation. This is an admission quota, not a hard token or spend cap: actual provider usage may exceed its estimate and the daily limits; reported actual usage is charged to the current day and blocks later admissions. Concurrent reservations for one owner are serialized. Provider failures with unknown usage are not assumed free. The request payload is typed by data category (user_input, task_projection, note_content, calendar_free_slots); server validation requires allowed_scopes to exactly equal the scopes of the present categories and to be granted in persisted gateway_scopes. Provider credentials stay server-side; prompts and outputs are never logged. Non-streaming returns JSON; stream=true returns SSE events start, delta(s), usage, final, or error (data payloads match ./ai-gateway-stream-event.schema.json). For json_object, no delta is emitted until the complete output passes JSON Schema validation; invalid output emits only a safe error after start. Text mode may emit incremental deltas. Error codes include AI_DISABLED (503), AI_SCOPE_DENIED (403), BUDGET_EXCEEDED (429), MODEL_NOT_ALLOWED/MODEL_CAPABILITY_UNSUPPORTED/CONTEXT_LIMIT_EXCEEDED (422), MODEL_SCHEMA_INVALID/PROVIDER_ERROR (502), PROVIDER_UNAVAILABLE (503), MODEL_TIMEOUT (504), INFERENCE_CANCELLED (409), RATE_LIMITED (429). Client disconnect cancels provider streaming and finalizes usage as disconnected.
       requestBody:
         required: true
         content:
@@ -3464,8 +3464,9 @@ components:
     AiGatewayLimits:
       type: object
       additionalProperties: false
-      required: [max_calls_per_day, max_tokens_per_day, max_cost_per_day, currency, timeout_ms]
+      required: [budget_policy, max_calls_per_day, max_tokens_per_day, max_cost_per_day, currency, timeout_ms]
       properties:
+        budget_policy: {type: string, enum: [admission], description: 'Serialized reservation admission; provider actual usage may exceed daily token/cost limits and is counted against subsequent admissions.'}
         max_calls_per_day: {type: integer, minimum: 1}
         max_tokens_per_day: {type: integer, minimum: 1}
         max_cost_per_day: {type: number, minimum: 0}

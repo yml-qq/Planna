@@ -979,6 +979,11 @@ class Spec01Contracts(unittest.TestCase):
         self.assertIn("persisted gateway_scopes", inference["description"])
         self.assertIn("AI_SCOPE_DENIED", inference["description"])
         self.assertIn("BUDGET_EXCEEDED", inference["description"])
+        self.assertIn("admission quota", inference["description"])
+        self.assertIn("no delta is emitted until", inference["description"])
+        limits = api["components"]["schemas"]["AiGatewayLimits"]
+        self.assertIn("budget_policy", limits["required"])
+        self.assertEqual(limits["properties"]["budget_policy"]["enum"], ["admission"])
 
         cancel = api["paths"]["/ai/inference/{id}/cancel"]["post"]
         self.assertEqual(set(cancel["responses"]), {"200", "400", "401", "404", "429"})

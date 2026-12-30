@@ -70,7 +70,7 @@ public sealed record PlanSchedule(
 
 public interface IPlanScheduler
 {
-    bool UsesExternalModel => false;
+    bool UsesExternalModel => true;
 
     PlanSchedule Build(IReadOnlyList<SchedulableTask> tasks, DateTimeOffset rangeStart,
         DateTimeOffset rangeEnd, IReadOnlyList<ExistingBlock> existing);

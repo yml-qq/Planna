@@ -6,6 +6,7 @@ namespace Planna.Infrastructure.Ai;
 // No model inference, no hidden writes; users edit the draft before applying.
 public sealed class RuleBasedBreakdownProvider : IAiBreakdownProvider
 {
+    public bool UsesExternalModel => false;
     private static readonly char[] Delimiters = ['，', ',', '、', '；', ';', '。'];
 
     public IReadOnlyList<BreakdownStepView> Generate(string title, string? guidance)

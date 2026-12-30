@@ -133,6 +133,7 @@ public sealed record AiGatewayModelView(
     [property: JsonPropertyName("currency")] string Currency);
 
 public sealed record AiGatewayLimitsView(
+    [property: JsonPropertyName("budget_policy")] string BudgetPolicy,
     [property: JsonPropertyName("max_calls_per_day")] int MaxCallsPerDay,
     [property: JsonPropertyName("max_tokens_per_day")] int MaxTokensPerDay,
     [property: JsonPropertyName("max_cost_per_day")] decimal MaxCostPerDay,
