@@ -1,3 +1,5 @@
+> 后续变更（AUTH-08 / ADR-024）：Access Token 已收回 Rust 内存，`SessionDto` 不再返回 `access_token`；带认证命令不再接收前端 Token 参数，Refresh Token 按用户存入系统凭据库并在 SQLite 绑定本地账号。当前契约与验证以 `docs/174-AUTH-08.md` 为准。
+
 # 64｜DESK-01E：同步重试/游标恢复与桌面登录
 
 状态：代码已实现；本地 `cargo test`（core 20 项）、`cargo fmt/clippy/check`（core 与 shell）通过；[Desktop core 43107671168](https://github.com/yml-qq/Planna/actions/runs/43107671168)（三个作业）与 [Server integration 43107670927](https://github.com/yml-qq/Planna/actions/runs/43107670927) 均 **success**。登录界面、自动重试调度、服务端会话撤销与安装包签名属 `DESK-01F`。

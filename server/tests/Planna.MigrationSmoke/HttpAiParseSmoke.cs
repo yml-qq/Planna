@@ -40,6 +40,12 @@ internal static class HttpAiParseSmoke
         Check(await Parse(client, null, Body("买水果", "Asia/Shanghai", "2026-11-11T12:00:00Z")),
             HttpStatusCode.Unauthorized);
         await AssertCode(await Parse(client, token,
+            "{\"input\":\"买水果\",\"context\":{\"time_zone\":\"Asia/Shanghai\",\"now\":\"2026-11-11T12:00:00Z\"}}"),
+            HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
+        await AssertCode(await Parse(client, token,
+            "{\"input\":\"买水果\",\"context\":{\"time_zone\":\"Asia/Shanghai\",\"now\":\"2026-11-11T12:00:00Z\"},\"allowed_scopes\":[]}"),
+            HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
+        await AssertCode(await Parse(client, token,
             "{\"input\":\"买水果\",\"context\":{\"time_zone\":\"Asia/Shanghai\",\"now\":\"2026-11-11T12:00:00Z\"},\"allowed_scopes\":[\"task_notes\"]}"),
             HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
         await AssertCode(await Parse(client, token, "{\"input\":\"x\"}"), HttpStatusCode.BadRequest, "INVALID_REQUEST");
@@ -49,6 +55,8 @@ internal static class HttpAiParseSmoke
             HttpStatusCode.BadRequest, "INVALID_REQUEST");
         await AssertCode(await Parse(client, token, Body("买水果", "Not/AZone", "2026-11-11T12:00:00Z")),
             HttpStatusCode.BadRequest, "INVALID_TIME_ZONE");
+
+        await Exec(db, "INSERT INTO ai_consents(owner_id,allowed_scopes) VALUES($1,ARRAY['task_drafts'])", owner);
 
         // Golden parse cases.
         var tomorrow = await ParsePage(client, token, "明天上午9点买水果", "Asia/Shanghai", "2026-11-11T12:00:00Z");
@@ -98,7 +106,8 @@ internal static class HttpAiParseSmoke
 
     private static string Body(string input, string timeZone, string now) =>
         "{\"input\":\"" + input.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"," +
-        "\"context\":{\"time_zone\":\"" + timeZone + "\",\"now\":\"" + now + "\"}}";
+        "\"context\":{\"time_zone\":\"" + timeZone + "\",\"now\":\"" + now + "\"}," +
+        "\"allowed_scopes\":[\"task_drafts\"]}";
 
     private static async Task<AiParseResponse> ParsePage(HttpClient client, string? token, string input,
         string timeZone, string now)

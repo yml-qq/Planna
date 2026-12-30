@@ -30,5 +30,9 @@ public sealed record AiParseInput(string Text, DateTimeOffset Now, string TimeZo
 // Model providers (LLM or deterministic rule-based) implement this; they never receive SQL, shell or credentials.
 public interface IAiParseProvider
 {
+    // Rule-based providers stay local; any external/LLM provider must opt in so the endpoint
+    // enforces persisted cloud-transfer consent before user input reaches a model.
+    bool UsesExternalModel => false;
+
     Task<AiParseResponse> ParseAsync(AiParseInput input, CancellationToken ct);
 }

@@ -1,0 +1,28 @@
+{
+  "purpose": "task_capture",
+  "model": "mock-model",
+  "stream": false,
+  "allowed_scopes": [
+    "input.current"
+  ],
+  "data": {
+    "user_input": {
+      "text": "明天下午三点开需求评审（合成测试数据）"
+    }
+  },
+  "response_format": "json_object",
+  "response_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "title"
+    ],
+    "properties": {
+      "title": {
+        "type": "string",
+        "maxLength": 80
+      }
+    }
+  },
+  "max_output_tokens": 128
+}

@@ -45,7 +45,7 @@ MVP 中 Task 是核心聚合；List/Tag 通过 ID 关联，Reminder/Recurrence �
 |---|---|---|
 | users | id,email,timezone,created_at | email lowercase unique；软删除保留策略 |
 | device_sessions | id,user_id,refresh_hash,device_name,revoked_at | unique refresh_hash；按 user 查询 |
-| task_lists | id,owner_id,name,sort_order,archived_at,version | `(owner_id, sort_order)` |
+| task_lists | id,owner_id,name,description,color,parent_id,layout,sort_order,archived_at,version | `(owner_id, sort_order)`；`parent_id` 同 owner 顶层清单，`layout` 为 list/table/card/calendar |
 | tasks | id,owner_id,list_id,title,status,priority, due_at,due_local_date,time_zone,version,deleted_at | `(owner_id,status,due_at)` 部分索引；FK list 同 owner 校验 |
 | task_steps | id,owner_id,task_id,title,is_done,position,estimate_minutes | `(task_id, position)`；建议时长可空 |
 | tags/task_tags | id,owner_id,name；task_id,tag_id | 标签名唯一策略决定大小写归一；跨 owner 约束 |

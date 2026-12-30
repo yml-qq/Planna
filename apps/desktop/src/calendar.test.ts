@@ -14,7 +14,7 @@ function createStore(overrides: Record<string, unknown> = {}) {
   const bridge = new MemoryBridge()
   const store = createCalendarStore(bridge, {
     baseUrl: () => 'http://127.0.0.1:5080',
-    token: () => 'token',
+    signedIn: () => true,
     now: () => new Date(Date.UTC(2026, 9, 15)),
     ...overrides
   })
@@ -86,7 +86,7 @@ describe('calendar store', () => {
     await store.previousMonth()
     await store.previousMonth()
     expect(store.month.value).toBe(7)
-    const signedOut = createStore({ token: () => null })
+    const signedOut = createStore({ signedIn: () => false })
     await signedOut.store.load()
     expect(signedOut.store.error.value).toBe('CALENDAR_SIGNED_OUT')
   })

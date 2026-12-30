@@ -72,9 +72,11 @@ public sealed partial class SyncPushService
             return new SyncPushResult(mutation.MutationId, "accepted", 1, view, false);
         }
 
-        if (row is null || row.DeletedAt is not null) return Rejected(mutation.MutationId);
+        if (row is null) return Rejected(mutation.MutationId);
         if (row.Version != mutation.BaseVersion)
             return Conflict(mutation.MutationId, NoteJson(row), row.Version, true);
+        // Upserts against a soft-deleted note with the exact deleted version restore it;
+        // the local trash flow queues such an upsert after a synced delete.
         var mergedTitle = payload.HasTitle ? (payload.Title ?? "").Trim() : row.Title;
         var mergedContent = payload.HasContent ? payload.Content! : row.Content;
         var mergedTask = payload.HasTaskId ? payload.TaskId : row.TaskId;
@@ -85,7 +87,7 @@ public sealed partial class SyncPushService
         var updatedAt = clock.GetUtcNow();
         await ExecuteAsync(db, """
             UPDATE notes SET title=@Title, content=@Content, task_id=@Task, version=@Version,
-                updated_at=@Now
+                updated_at=@Now, deleted_at=NULL
             WHERE id=@Id AND owner_id=@Owner
             """, p =>
         {

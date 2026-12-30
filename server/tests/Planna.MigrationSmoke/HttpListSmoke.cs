@@ -80,16 +80,28 @@ internal static class HttpListSmoke
             HttpStatusCode.UnprocessableEntity, "INVALID_LIST");
         await AssertCode(await CreateList(client, token, Guid.NewGuid(), "{\"id\":\"" + Guid.NewGuid() + "\",\"name\":\"" + new string('x', 121) + "\"}"),
             HttpStatusCode.UnprocessableEntity, "INVALID_LIST");
+        await AssertCode(await CreateList(client, token, Guid.NewGuid(),
+            "{\"id\":\"" + Guid.NewGuid() + "\",\"name\":\"X\",\"color\":\"red\"}"),
+            HttpStatusCode.UnprocessableEntity, "INVALID_LIST");
+        await AssertCode(await CreateList(client, token, Guid.NewGuid(),
+            "{\"id\":\"" + Guid.NewGuid() + "\",\"name\":\"X\",\"layout\":\"grid\"}"),
+            HttpStatusCode.UnprocessableEntity, "INVALID_LIST");
+        await AssertCode(await CreateList(client, token, Guid.NewGuid(),
+            "{\"id\":\"" + Guid.NewGuid() + "\",\"name\":\"X\",\"parent_id\":\"" + Guid.NewGuid() + "\"}"),
+            HttpStatusCode.UnprocessableEntity, "INVALID_LIST_PARENT");
         var n1 = Guid.NewGuid();
         var createKey = Guid.NewGuid();
-        var createBody = "{\"id\":\"" + n1 + "\",\"name\":\"  Work  \"}";
+        var createBody = "{\"id\":\"" + n1 + "\",\"name\":\"  Work  \",\"description\":\"  Desc  \",\"color\":\"#3B82F6\",\"layout\":\"card\"}";
         var created = await CreateList(client, token, createKey, createBody);
         Check(created, HttpStatusCode.Created);
         if (created.Headers.Location?.ToString() != "/lists/" + n1)
             throw new InvalidOperationException("Created list location differs from contract.");
         var createdView = await created.Content.ReadFromJsonAsync<TaskListView>()
             ?? throw new InvalidOperationException("Created list missing.");
-        if (createdView.Id != n1 || createdView.Name != "Work" || createdView.Kind != "custom" || createdView.Version != 1)
+        if (createdView.Id != n1 || createdView.Name != "Work" || createdView.Kind != "custom" ||
+            createdView.Version != 1 || createdView.Description != "Desc" ||
+            createdView.Color != "#3B82F6" || createdView.ParentId is not null ||
+            createdView.Layout != "card")
             throw new InvalidOperationException("Created list projection mismatch.");
         var replay = await CreateList(client, token, createKey, createBody);
         Check(replay, HttpStatusCode.Created);

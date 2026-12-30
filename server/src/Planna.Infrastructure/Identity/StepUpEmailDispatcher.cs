@@ -35,7 +35,7 @@ public sealed class StepUpEmailDispatcher(
             job = await connection.QuerySingleOrDefaultAsync<JobRow>(new CommandDefinition("""
                 SELECT o.id AS "Id", o.challenge_id AS "ChallengeId", o.ciphertext AS "Ciphertext",
                     o.nonce AS "Nonce", o.tag AS "Tag", o.attempts AS "Attempts",
-                    c.expires_at AS "ExpiresAt", u.email AS "Email"
+                    c.expires_at AS "ExpiresAt", u.email AS "Email", u.nickname AS "Nickname"
                 FROM auth_step_up_email_outbox AS o
                 JOIN auth_step_up_challenges AS c ON c.id=o.challenge_id
                 JOIN users AS u ON u.id=c.user_id
@@ -66,7 +66,8 @@ public sealed class StepUpEmailDispatcher(
             var code = cipher.Decrypt(job.ChallengeId, job.Email, job.Ciphertext!, job.Nonce!, job.Tag!);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            await sender.SendAsync(job.Email, code, timeout.Token);
+            await sender.SendAsync(job.Email, job.Nickname, code, AuthEmailPurposes.AccountDelete,
+                timeout.Token);
             await connection.ExecuteAsync(new CommandDefinition("""
                 UPDATE auth_step_up_email_outbox
                 SET status='sent', ciphertext=NULL, nonce=NULL, tag=NULL, lease_token=NULL, lease_until=NULL,
@@ -119,5 +120,6 @@ public sealed class StepUpEmailDispatcher(
         public int Attempts { get; set; }
         public DateTime ExpiresAt { get; set; }
         public string Email { get; set; } = "";
+        public string Nickname { get; set; } = "";
     }
 }

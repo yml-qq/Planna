@@ -49,7 +49,7 @@ public sealed class TaskUpdateService(TaskWriteContext db, TimeProvider clock) :
         var estimate = patch.Provided.Contains("estimate_minutes") ? patch.EstimateMinutes : row.EstimateMinutes;
 
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 500 ||
-            description.Length > 20000 || priority is < 0 or > 3 ||
+            description.Length > 20000 || priority is < 0 or > 4 ||
             estimate is < 1 or > 1440 ||
             row.AllDay && dueAt is not null || !row.AllDay && dueLocalDate is not null ||
             dueAt < row.StartAt ||

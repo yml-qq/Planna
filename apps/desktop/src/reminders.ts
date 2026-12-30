@@ -86,7 +86,9 @@ export async function runReminders(
     try {
       await notifier.notify(
         '习惯打卡提醒',
-        `${habit.title}：目标 ${habit.targetQuantity} ${habit.unit}`
+        habit.goalType === 'quantity' && habit.targetQuantity > 1
+          ? `${habit.title}：今天的目标是 ${habit.targetQuantity} 次`
+          : `${habit.title}：今天记得打卡`
       )
       count += 1
     } catch {

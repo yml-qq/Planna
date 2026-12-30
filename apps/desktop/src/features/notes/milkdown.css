@@ -1,0 +1,703 @@
+/* Milkdown Crepe theme mapped onto Planna design tokens for light notes. */
+
+.planna-milkdown,
+.planna-milkdown .milkdown {
+  --crepe-color-background: transparent;
+  --crepe-color-on-background: var(--text);
+  --crepe-color-surface: var(--panel-raised);
+  --crepe-color-surface-low: var(--list-bg);
+  --crepe-color-on-surface: var(--text);
+  --crepe-color-on-surface-variant: var(--text-secondary);
+  --crepe-color-outline: var(--text-muted);
+  --crepe-color-primary: var(--accent);
+  --crepe-color-secondary: var(--fill-strong);
+  --crepe-color-on-secondary: var(--text);
+  --crepe-color-inverse: var(--solid);
+  --crepe-color-on-inverse: var(--solid-fg);
+  --crepe-color-inline-code: color-mix(in srgb, var(--accent) 72%, var(--text));
+  --crepe-color-error: var(--danger);
+  --crepe-color-hover: var(--fill);
+  --crepe-color-selected: var(--selection);
+  --crepe-color-inline-area: var(--fill);
+  --crepe-base-font-size: 15px;
+  --crepe-font-title: inherit;
+  --crepe-font-default: inherit;
+  --crepe-font-code:
+    'Cascadia Code', 'JetBrains Mono', Consolas, ui-monospace, SFMono-Regular, monospace;
+  --crepe-shadow-1:
+    0 1px 2px rgba(16, 16, 20, 0.06), 0 10px 28px rgba(16, 16, 20, 0.14);
+  --crepe-shadow-2:
+    0 2px 6px rgba(16, 16, 20, 0.08), 0 18px 44px rgba(16, 16, 20, 0.18);
+}
+
+.planna-milkdown .milkdown {
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+}
+
+.planna-milkdown .milkdown .ProseMirror {
+  min-height: 360px;
+  max-width: 100%;
+  padding: 0 0 88px;
+  caret-color: var(--accent);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.planna-milkdown .milkdown .ProseMirror:focus-visible {
+  outline: none;
+}
+
+.planna-milkdown .milkdown .ProseMirror h1,
+.planna-milkdown .milkdown .ProseMirror h2,
+.planna-milkdown .milkdown .ProseMirror h3,
+.planna-milkdown .milkdown .ProseMirror h4,
+.planna-milkdown .milkdown .ProseMirror h5,
+.planna-milkdown .milkdown .ProseMirror h6 {
+  padding: 3px 0;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.planna-milkdown .milkdown .ProseMirror h1 {
+  margin-top: 18px;
+  font-size: 28px;
+  line-height: 1.3;
+}
+
+.planna-milkdown .milkdown .ProseMirror h2 {
+  margin-top: 22px;
+  font-size: 21px;
+  line-height: 1.35;
+}
+
+.planna-milkdown .milkdown .ProseMirror h3 {
+  margin-top: 18px;
+  font-size: 17.5px;
+  line-height: 1.4;
+}
+
+.planna-milkdown .milkdown .ProseMirror h4 {
+  margin-top: 14px;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.planna-milkdown .milkdown .ProseMirror h5 {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.planna-milkdown .milkdown .ProseMirror h6 {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.planna-milkdown .milkdown .ProseMirror h1:first-child,
+.planna-milkdown .milkdown .ProseMirror h2:first-child,
+.planna-milkdown .milkdown .ProseMirror h3:first-child,
+.planna-milkdown .milkdown .ProseMirror h4:first-child,
+.planna-milkdown .milkdown .ProseMirror h5:first-child,
+.planna-milkdown .milkdown .ProseMirror h6:first-child {
+  margin-top: 0;
+}
+
+.planna-milkdown .milkdown .ProseMirror p {
+  padding: 5px 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.78;
+}
+
+.planna-milkdown .milkdown .ProseMirror strong {
+  font-weight: 700;
+}
+
+.planna-milkdown .milkdown .ProseMirror a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.planna-milkdown .milkdown .ProseMirror code {
+  display: inline;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--fill);
+  padding: 0.08em 0.38em;
+  color: var(--crepe-color-inline-code);
+  font-family: var(--crepe-font-code);
+  font-size: 0.88em;
+  line-height: inherit;
+}
+
+.planna-milkdown .milkdown .ProseMirror blockquote {
+  margin: 8px 0;
+  padding: 2px 0 2px 18px;
+  color: var(--text-secondary);
+}
+
+.planna-milkdown .milkdown .ProseMirror blockquote::before {
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 100px;
+  background: var(--accent);
+}
+
+.planna-milkdown .milkdown .ProseMirror hr {
+  background-color: var(--border-strong);
+}
+
+.planna-milkdown .milkdown .ProseMirror pre {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.planna-milkdown .milkdown .ProseMirror pre code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block {
+  margin: 2px 0;
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block > .list-item {
+  gap: 8px;
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block li .label-wrapper {
+  width: 24px;
+  /* Match the first list paragraph line box: 5px top/bottom padding + 1.78 line-height. */
+  height: calc(1.78em + 10px);
+  color: var(--text-muted);
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block li .label-wrapper .label {
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block li .label-wrapper .label svg {
+  display: block;
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block li .label-wrapper .label.checked svg {
+  fill: #2f8f55;
+  color: #2f8f55;
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block li .label-wrapper .label.unchecked svg {
+  fill: var(--text-soft);
+  color: var(--text-soft);
+}
+
+.planna-milkdown .milkdown .milkdown-list-item-block li .children .content-dom > p {
+  margin: 0;
+  padding: 5px 0;
+  font-size: 15px;
+  line-height: 1.78;
+}
+
+.planna-milkdown .milkdown .milkdown-table-block {
+  max-width: 100%;
+  margin: 10px 0;
+  overflow-x: hidden;
+}
+
+.planna-milkdown .milkdown .ProseMirror .tableWrapper {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.planna-milkdown .milkdown .milkdown-table-block th,
+.planna-milkdown .milkdown .milkdown-table-block td {
+  border-color: var(--border-strong);
+  padding: 7px 12px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.planna-milkdown .milkdown .milkdown-table-block th {
+  background: var(--panel-raised);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.planna-milkdown .milkdown .milkdown-table-block td {
+  color: var(--text-secondary);
+}
+
+.planna-milkdown .milkdown .milkdown-toolbar {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-raised);
+  box-shadow: var(--shadow-sm);
+  padding: 0 2px;
+}
+
+.planna-milkdown .milkdown .milkdown-toolbar .toolbar-item {
+  width: 28px;
+  height: 28px;
+  margin: 4px;
+  border-radius: 6px;
+}
+
+.planna-milkdown .milkdown .milkdown-toolbar .toolbar-item svg {
+  width: 17px;
+  height: 17px;
+}
+
+.planna-milkdown .milkdown .milkdown-toolbar .divider {
+  height: 18px;
+  margin: 9px 4px;
+}
+
+.planna-milkdown .milkdown .milkdown-block-handle .operation-item {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+}
+
+.planna-milkdown .milkdown .milkdown-block-handle .operation-item svg {
+  width: 18px;
+  height: 18px;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu {
+  width: 236px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-sans);
+  transform-origin: top left;
+  animation: planna-slash-in 0.12s ease-out;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu::after {
+  content: '输入筛选 · ↑↓ 选择 · Enter 确认 · Esc 关闭';
+  display: block;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--text-soft);
+  font-size: 10.5px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .tab-group {
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .tab-group ul {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .tab-group ul li {
+  padding: 5px 9px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .tab-group ul li:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .tab-group ul li.selected {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups {
+  max-height: 340px;
+  padding: 4px 6px 6px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups:empty::after {
+  content: '没有匹配的快捷命令';
+  display: block;
+  padding: 18px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups::-webkit-scrollbar {
+  width: 6px;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--scrollbar);
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group h6 {
+  padding: 8px 8px 4px;
+  color: var(--text-soft);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li {
+  width: 100%;
+  min-width: 0;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: color 0.12s ease;
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li.hover,
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li.hover svg,
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li:hover svg {
+  color: var(--accent);
+  fill: var(--accent);
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group li.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.planna-milkdown .milkdown .milkdown-slash-menu .menu-groups .menu-group + .menu-group::before {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--border);
+}
+
+@keyframes planna-slash-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planna-milkdown .milkdown .milkdown-slash-menu {
+    animation: none;
+  }
+}
+
+.planna-milkdown .milkdown .milkdown-link-preview,
+.planna-milkdown .milkdown .milkdown-link-edit {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+.planna-milkdown .milkdown .milkdown-image-block {
+  max-width: 100%;
+  border-radius: 10px;
+}
+
+.planna-milkdown .milkdown .ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
+.planna-milkdown .milkdown .ProseMirror .planna-md-flash {
+  animation: planna-md-flash 1.2s ease;
+}
+
+@keyframes planna-md-flash {
+  0% {
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+/* Code blocks, LaTeX and Mermaid previews */
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block {
+  max-width: 100%;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-raised);
+  padding: 8px 16px 14px;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .codemirror-host {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .codemirror-host .cm-editor {
+  max-width: 100%;
+  font-size: 13px;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .codemirror-host .cm-scroller {
+  overflow-x: hidden;
+  line-height: 1.65;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .tools .language-button,
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .tools .tools-button-group button {
+  background: var(--fill);
+  color: var(--text-secondary);
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .list-wrapper {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .search-box {
+  background: var(--fill);
+  outline: 1px solid var(--border);
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .preview-panel {
+  margin-top: 8px;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .preview-panel .preview-divider {
+  height: 1px;
+  margin: 8px 0;
+  background: var(--border);
+  opacity: 1;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .preview-panel .preview-label {
+  margin: 6px 0;
+  color: var(--text-soft);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .preview-panel .preview {
+  max-width: 100%;
+  overflow-x: hidden;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 14px;
+  text-align: center;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .preview-panel .preview svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block .preview-panel .mermaid-error {
+  color: #b42318;
+  font-family: var(--crepe-font-code);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-code-block code {
+  display: inline;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+/* LaTeX math */
+.planna-milkdown .milkdown .ProseMirror .katex-display {
+  max-width: 100%;
+  margin: 12px 0;
+  padding: 8px 0;
+  overflow-x: hidden;
+  overflow-y: hidden;
+}
+
+.planna-milkdown .milkdown .ProseMirror span[data-type='math_inline'] {
+  color: var(--text);
+  vertical-align: baseline;
+}
+
+.planna-milkdown .milkdown .ProseMirror .milkdown-latex-inline-edit {
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Block drag affordance */
+.planna-milkdown .milkdown .milkdown-block-handle {
+  color: var(--text-muted);
+}
+
+.planna-milkdown .milkdown .milkdown-block-handle .operation-item:hover {
+  background: var(--fill-strong);
+}
+
+.planna-milkdown .milkdown .milkdown-block-handle .operation-item svg {
+  fill: var(--text-muted);
+}
+
+.planna-milkdown .milkdown .crepe-drop-cursor {
+  background-color: var(--accent);
+  opacity: 0.45;
+}
+
+/* Source mode (CodeMirror 6) */
+.planna-editor {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0%;
+  flex-direction: column;
+  overflow-x: hidden;
+}
+
+.planna-source {
+  min-height: 360px;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  padding-bottom: 88px;
+}
+
+.planna-source .cm-editor {
+  max-width: 100%;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+.planna-source .cm-editor.cm-focused {
+  outline: none;
+}
+
+.planna-source .cm-scroller {
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-y: visible;
+  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, ui-monospace, SFMono-Regular, monospace;
+  line-height: 1.75;
+}
+
+.planna-source .cm-content {
+  padding: 4px 0 88px;
+}
+
+.planna-source .cm-gutters {
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 11.5px;
+}
+
+.planna-source .cm-lineNumbers .cm-gutterElement {
+  padding: 0 10px 0 4px;
+}
+
+.planna-source .cm-activeLine {
+  background: var(--fill);
+}
+
+.planna-source .cm-activeLineGutter {
+  background: transparent;
+}
+
+.planna-source .cm-selectionBackground,
+.planna-source .cm-content ::selection {
+  background: var(--selection);
+}
+
+.planna-source .cm-panels {
+  border-color: var(--border);
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.planna-source .cm-search {
+  font-family: var(--font-sans);
+}

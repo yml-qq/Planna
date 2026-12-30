@@ -85,3 +85,53 @@ UI 本地单一数据来源，本地 CRUD 与 outbox 在一个事务里完成；
 ## ADR-021：设备会话的版本化撤销（Accepted）
 
 活跃设备列表由独立 Dapper 查询按创建时间和 ID 游标分页，撤销由 EF Core 事务写入；JWT 的 owner 是唯一授权依据。每个会话维护版本与撤销幂等键，同键重试指定设备撤销可识别，旧版本或不同键冲突。刷新令牌轮换与撤销锁定同一会话行，访问令牌逐次查会话状态。当前设备退出后 JWT 立即失效，重试会被鉴权拒绝；客户端据此清除本地凭据。详见 `36-AUTH-06.md`。
+
+## ADR-022：桌面 Vue 界面移除后按 Raycast 风格重建（Accepted）
+
+背景：桌面 Vue 界面已经叠了多轮布局，继续在旧页面上改导航无法达到轻量、快捷、精致的目标。用户要求移除桌面前端并重新构建。可选方案是保留旧页面逐块换皮，或只替换视觉层、沿用原来的页面组装。
+
+决策：移除现有 Vue 页面、壳层和视觉实现，按 `docs/12-DESKTOP-TAURI.md` 重建。技术栈锁定为 Tauri 2、Rust、Tokio、SQLite、rusqlite、Serde、Reqwest、Tauri Updater，以及 Vue 3 Composition API、TypeScript、Vite、pnpm、shadcn-vue、Inspira UI、Tailwind CSS、Motion for Vue、Lucide、Pinia、Vue Router 和 VueUse。Reqwest 只负责 Rust 层调用 .NET HTTP API。shadcn-vue、Inspira UI、Lucide 和 Motion 只在使用处显式导入实际用到的组件、图标和动效，禁止整库导入、批量预装和全局注册。视觉参照 Raycast 的密度和表面，不使用其品牌资产。
+
+保留 Rust commands、rusqlite、SQLite schema、本地写入与 outbox 的同一事务、同步引擎，以及对应的类型化桥接和已有纯领域模块。当前 Reqwest blocking 客户端保持不变，迁到 Tokio 时另开切片。Updater 仍等签名和受信发布源。
+
+代价是桌面可见功能会按切片重新接回，重建期间不能把旧页面的交互当成仍可用。复审条件：键盘路径或对比度无法满足 `docs/22-DESIGN-SYSTEM.md`，或重建要求改动同步协议才能完成主任务流程。
+
+## ADR-023：邮箱密码账号与滑动 30 天刷新会话（Accepted，替代 ADR-015 的登录入口决策）
+
+背景：产品需要明确的“注册后切换登录页、邮箱 + 密码登录”，同时保留已有验证码账号和既有设备会话能力。
+
+决策：开放独立注册流程：注册验证码和登录验证码分属不同 purpose，注册成功后只创建账号、个人 Inbox 和同步时钟，不返回 token；用户再通过 `POST /auth/login` 使用邮箱和密码登录。密码只保存 Argon2id 哈希；昵称、密码哈希和邮箱验证时间写入 `users`。`POST /auth/login` 直接替换为密码登录，旧验证码登录迁移到 `/auth/login/code/*` 且只允许已有活跃账号登录，不再自动建号。Refresh Token 使用滑动 30 天有效期，每次成功轮换重新计算；Access Token 有效期为 12 小时。注册提交以 UUID 幂等键和请求摘要防止重试重复建号；密码登录与注册失败分别计入邮箱、设备、IP 的 15 分钟限流桶，且登录响应不暴露账号是否存在。详见 `173-AUTH-07.md`。
+
+代价：旧客户端必须迁移登录路径和请求体；尚无密码的旧验证码账号暂时只能继续使用旧验证码登录，找回/设置密码流程需后续切片；密码登录人为增加 Argon2id 计算成本，必须配合限流和最大长度。
+
+## ADR-024：桌面端 Rust 内存会话与单账号本地绑定（Accepted，补充 AUTH-07 / DESK-01E）
+
+背景：桌面客户端曾把 Access Token 返回给 Vue 并在每次同步、专注、目标、笔记、附件和工作日请求中由前端传回 Rust，Refresh Token 使用单个系统凭据键。该方式不满足“Access Token 仅 Rust 内存”和账号隔离要求。
+
+决策：Access Token 仅由 `SessionManager` 在 Rust 进程内存保存；Refresh Token 继续使用系统凭据库但按 `refresh-token:{user_id}` 隔离，旧单键 Token 在成功刷新后迁移。所有认证请求由 Rust 会话层统一附加 Bearer，采用单一刷新闸门、临近过期主动续期和 401 后最多刷新重试一次；网络不可用时保留凭据进入离线账号态，服务端 401 时清除凭据。SQLite 新增单行 `local_account` 绑定远程用户 ID 与昵称/邮箱资料，首个登录账号绑定后拒绝其他账号直接接管本地数据；退出登录不清除绑定。Vue 只接收无 Token 的安全快照。
+
+代价：所有带网络的 Tauri 命令必须经会话层发起，前端不再能自行管理刷新定时器；不同账号在同一安装上的切换/合并需要后续显式设计；刷新响应与 keyring 写入之间仍存在无法消除的崩溃窗口。复审条件：引入多账号隔离存储、后台 OS 级同步或需要跨平台 keyring 行为变更。
+
+## ADR-025：邮箱验证码重置密码与全设备会话撤销（Accepted，补充 AUTH-07）
+
+决策：忘记密码与旧验证码账号首次设置密码共用 `POST /auth/password/reset/challenges` 与 `POST /auth/password/reset`。重置验证码使用独立 purpose，未知邮箱返回统一 202 但不投递邮件；验证成功以 Argon2id 更新密码并撤销该用户全部活跃设备会话，要求重新登录。提交以幂等键和请求摘要防止网络重试重复执行。代价是重置依赖 Worker/SMTP 可用性，且用户重置后所有设备均需重新认证。详见 `176-AUTH-10.md`。
+
+## ADR-026：已登录修改密码保留当前会话并撤销其他会话（Accepted，补充 AUTH-07 / AUTH-10）
+
+决策：`POST /auth/password/change` 要求有效 Bearer 会话、当前密码验证、`Idempotency-Key` 与 `X-Device-Id`。新密码使用 Argon2id 哈希；成功后仅撤销除当前 `sid` 外的所有活跃设备会话并保留当前设备登录，幂等重放返回原用户资料。失败按邮箱/设备/IP 独立限流。代价是当前会话的旧 Access/Refresh Token 仍可继续使用至轮换或撤销，因此敏感操作仍需短时 step-up。详见 `177-AUTH-11.md`。
+
+## ADR-027：已登录修改邮箱保留当前会话并撤销其他会话（Accepted，补充 AUTH-07 / AUTH-11）
+
+决策：修改邮箱需要有效 Bearer 会话、当前密码验证以及向新邮箱发送的独立 purpose 验证码（绑定 owner、使用加密 Outbox/Worker 投递）。成功更新邮箱并撤销除当前 `sid` 外的所有活跃设备会话；新邮箱不能与其他活跃账号冲突；提交使用幂等键与请求摘要防止重试重复执行，失败按当前邮箱/设备/IP 独立限流。代价是修改后未额外向旧邮箱发送通知，真实 SMTP 投递仍需部署验证。详见 `178-AUTH-12.md`。
+
+## ADR-028：桌面 Agent 本地执行权威与 .NET Gateway（Accepted，AGT-00.1）
+
+背景：AGT-00 证实服务端为 ASP.NET Core/.NET 10 + PostgreSQL 18，保存明文任务和笔记；桌面 SQLite 是 UI 事实源，现有远端 `/ai` 规则型 API 已有计划 apply。决策：新增桌面 Agent 的 Runtime、Tool Registry、Policy、Approval、Action Executor、Context、Memory 与 Planning 优先在本地 Rust；本地 SQLite 为该 Agent 的业务执行数据源。.NET AI 模块扩 Gateway，负责模型接入、鉴权、限额、费用统计、流式推理和供应商管理，并保留现有远端 AI API。一次操作只能在本地或远端选择一个写入权威，桌面 Agent 不调用远端 apply 后又写本地。代价：双语言契约和旧远端入口兼容成本；通过 OpenAPI、共享 fixtures 和回执/同步测试控制。复审：跨设备远端 Run 或端到端加密方案正式立项。
+
+## ADR-029：受限规划先行，完整日程规划等待领域契约（Accepted，AGT-00.1）
+
+背景：现有本地任务有开始、截止、提醒字段和月历 UI，但缺独立日历事件、时间块、可用时段、依赖与范围版本。决策：AGT-06 首发允许受限任务排序和可行建议，必须显示未知时长及固定日程覆盖缺口；完整硬约束排程及可执行时间块待上述契约、迁移、同步与 DST 测试完成后启用。代价：早期“规划”不能承诺无冲突完整日程。复审：完整日历模型验收通过。
+
+## ADR-030：单 SQLite 数据库与单账户绑定（Accepted，AGT-00.1）
+
+背景：`Store::bind_account` 使用单行 `local_account`，拒绝第二个 user_id 接管本地库；现阶段没有 workspace 多租户模型。决策：Agent Run、许可、Proposal、Receipt 与当前本地账户绑定，登出冻结/撤销未审批事项，旧账户状态不得操作新会话；不提前引入 workspace_id。业务、outbox、提案状态、回执/审计经事务级 Action Executor 同一 SQLite 事务提交；提交后复用提醒 wake。代价：同安装多账户需要未来单独隔离存储设计。复审：多账户本地存储正式立项。

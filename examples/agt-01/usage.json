@@ -1,0 +1,28 @@
+{
+  "today": {
+    "calls_used": 1,
+    "tokens_used": 54,
+    "cost_used": 0.000015,
+    "currency": "USD",
+    "resets_at": "2026-12-31T00:00:00Z"
+  },
+  "records": [
+    {
+      "request_id": "018f4400-1234-7000-8000-000000000101",
+      "purpose": "task_capture",
+      "provider": "mock",
+      "model": "mock-model",
+      "stream": false,
+      "status": "completed",
+      "error_code": null,
+      "input_tokens": 42,
+      "output_tokens": 12,
+      "total_tokens": 54,
+      "cost_amount": 0.000015,
+      "currency": "USD",
+      "cost_source": "estimated",
+      "latency_ms": 12,
+      "created_at": "2026-12-30T09:00:00Z"
+    }
+  ]
+}

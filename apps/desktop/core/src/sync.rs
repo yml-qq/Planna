@@ -206,7 +206,7 @@ pub fn sync_once(
             .filter(|change| {
                 matches!(
                     change.entity_type.as_str(),
-                    "task" | "habit" | "habit_log" | "note"
+                    "list" | "task" | "habit" | "habit_log" | "note"
                 )
             })
             .map(|change| Change {

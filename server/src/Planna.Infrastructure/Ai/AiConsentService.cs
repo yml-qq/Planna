@@ -19,23 +19,31 @@ public sealed class AiConsentService(TaskWriteContext db, TimeProvider clock) : 
     {
         if (ownerId == Guid.Empty) return new(AiConsentStatus.Invalid, Code: "INVALID_REQUEST");
         var row = await db.Database.GetDbConnection().QuerySingleOrDefaultAsync<ConsentRow>(new CommandDefinition("""
-            SELECT allowed_scopes AS "AllowedScopes", updated_at AS "UpdatedAt"
+            SELECT allowed_scopes AS "AllowedScopes", gateway_scopes AS "GatewayScopes", updated_at AS "UpdatedAt"
             FROM ai_consents WHERE owner_id = @Owner
             """, new { Owner = ownerId }, cancellationToken: ct));
         return new(AiConsentStatus.Ok, row is null
-            ? new AiConsentView([], null)
-            : new AiConsentView(row.AllowedScopes, Instant(row.UpdatedAt)));
+            ? new AiConsentView([], null, [])
+            : new AiConsentView(row.AllowedScopes, Instant(row.UpdatedAt), row.GatewayScopes));
     }
 
     public async Task<AiConsentResult> UpdateAsync(Guid ownerId, Guid mutationId, UpdateAiConsentRequest request,
         CancellationToken ct)
     {
         if (ownerId == Guid.Empty || mutationId == Guid.Empty || request.AllowedScopes is null ||
-            request.AllowedScopes.Count > AiConsentScopes.Allowed.Count)
+            request.AllowedScopes.Count > AiConsentScopes.Allowed.Count ||
+            request.GatewayScopes is { } requestedGateway &&
+            requestedGateway.Count > AiGatewayScopes.Allowed.Count)
             return new(AiConsentStatus.Invalid, Code: "INVALID_SCOPE");
         var scopes = request.AllowedScopes.Distinct().ToList();
         if (scopes.Any(scope => !AiConsentScopes.IsKnown(scope)))
             return new(AiConsentStatus.Invalid, Code: "INVALID_SCOPE");
+        // Gateway cloud-transfer scopes are stored separately from legacy rule-AI scopes. Omitting
+        // gateway_scopes in a legacy update revokes them (default deny), never preserves stale consent.
+        var gatewayScopes = request.GatewayScopes?.ToList() ?? [];
+        if (gatewayScopes.Any(scope => !AiGatewayScopes.IsKnown(scope)))
+            return new(AiConsentStatus.Invalid, Code: "INVALID_SCOPE");
+        gatewayScopes = gatewayScopes.Distinct().ToList();
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             "PUT /ai/consent\n" + JsonSerializer.Serialize(request))));
 
@@ -50,7 +58,7 @@ public sealed class AiConsentService(TaskWriteContext db, TimeProvider clock) : 
         if (previous is not null)
             return previous.RequestHash == hash
                 ? new(AiConsentStatus.Replayed,
-                    JsonSerializer.Deserialize<AiConsentView>(previous.Response))
+                    Normalize(JsonSerializer.Deserialize<AiConsentView>(previous.Response)))
                 : new(AiConsentStatus.Conflict, Code: "IDEMPOTENCY_KEY_REUSED");
 
         var now = TruncateToMicroseconds(clock.GetUtcNow());
@@ -58,20 +66,26 @@ public sealed class AiConsentService(TaskWriteContext db, TimeProvider clock) : 
         {
             command.Transaction = transaction.GetDbTransaction();
             command.CommandText = """
-                INSERT INTO ai_consents(owner_id, allowed_scopes, updated_at)
-                VALUES(@Owner, @Scopes, @Now)
+                INSERT INTO ai_consents(owner_id, allowed_scopes, gateway_scopes, updated_at)
+                VALUES(@Owner, @Scopes, @GatewayScopes, @Now)
                 ON CONFLICT (owner_id) DO UPDATE
-                SET allowed_scopes = EXCLUDED.allowed_scopes, updated_at = EXCLUDED.updated_at
+                SET allowed_scopes = EXCLUDED.allowed_scopes,
+                    gateway_scopes = EXCLUDED.gateway_scopes,
+                    updated_at = EXCLUDED.updated_at
                 """;
             command.Parameters.Add(new NpgsqlParameter("Owner", ownerId));
             command.Parameters.Add(new NpgsqlParameter("Scopes", NpgsqlDbType.Array | NpgsqlDbType.Text)
             {
                 Value = scopes.ToArray()
             });
+            command.Parameters.Add(new NpgsqlParameter("GatewayScopes", NpgsqlDbType.Array | NpgsqlDbType.Text)
+            {
+                Value = gatewayScopes.ToArray()
+            });
             command.Parameters.Add(new NpgsqlParameter("Now", NpgsqlDbType.TimestampTz) { Value = now.UtcDateTime });
             await command.ExecuteNonQueryAsync(ct);
         }
-        var view = new AiConsentView(scopes, now);
+        var view = new AiConsentView(scopes, now, gatewayScopes);
         db.Mutations.Add(new MutationRow
         {
             OwnerId = ownerId,
@@ -85,6 +99,9 @@ public sealed class AiConsentService(TaskWriteContext db, TimeProvider clock) : 
         return new(AiConsentStatus.Updated, view);
     }
 
+    private static AiConsentView Normalize(AiConsentView? view) => new(
+        view?.AllowedScopes ?? [], view?.UpdatedAt, view?.GatewayScopes ?? []);
+
     private static DateTimeOffset Instant(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
@@ -94,6 +111,7 @@ public sealed class AiConsentService(TaskWriteContext db, TimeProvider clock) : 
     private sealed class ConsentRow
     {
         public string[] AllowedScopes { get; set; } = [];
+        public string[] GatewayScopes { get; set; } = [];
         public DateTime UpdatedAt { get; set; }
     }
 }

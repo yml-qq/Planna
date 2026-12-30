@@ -142,9 +142,11 @@ public sealed class AccountExportService(string connectionString, TimeProvider c
             SELECT id AS "Id", task_id AS "TaskId", start_at AS "StartAt", end_at AS "EndAt"
             FROM task_time_blocks WHERE owner_id=@Owner AND deleted_at IS NULL ORDER BY start_at, id
             """, new { Owner = ownerId }, transaction, cancellationToken: ct))).ToList();
-        var scopes = await connection.ExecuteScalarAsync<string[]?>(new CommandDefinition(
-            "SELECT allowed_scopes FROM ai_consents WHERE owner_id=@Owner",
+        var consent = await connection.QuerySingleOrDefaultAsync<ConsentExportRow>(new CommandDefinition(
+            "SELECT allowed_scopes AS \"AllowedScopes\", gateway_scopes AS \"GatewayScopes\" " +
+            "FROM ai_consents WHERE owner_id=@Owner",
             new { Owner = ownerId }, transaction, cancellationToken: ct));
+        var scopes = consent?.AllowedScopes ?? [];
         var habits = (await connection.QueryAsync<HabitRow>(new CommandDefinition("""
             SELECT id AS "Id", title AS "Title", schedule_type AS "ScheduleType",
                 weekdays AS "Weekdays", target_quantity AS "TargetQuantity", unit AS "Unit",
@@ -260,10 +262,12 @@ public sealed class AccountExportService(string connectionString, TimeProvider c
                 ["created_at"] = Instant(note.CreatedAt),
                 ["updated_at"] = Instant(note.UpdatedAt)
             }).ToArray()),
-            ["ai_consents"] = scopes is { Length: > 0 }
+            ["ai_consents"] = scopes.Length > 0 || (consent?.GatewayScopes.Length ?? 0) > 0
                 ? new JsonArray(new JsonObject
                 {
-                    ["allowed_scopes"] = new JsonArray(scopes.Select(scope => (JsonNode)scope).ToArray())
+                    ["allowed_scopes"] = new JsonArray(scopes.Select(scope => (JsonNode)scope).ToArray()),
+                    ["gateway_scopes"] = new JsonArray(
+                        (consent?.GatewayScopes ?? []).Select(scope => (JsonNode)scope).ToArray())
                 })
                 : new JsonArray(),
             ["ai_memories"] = new JsonArray()
@@ -290,6 +294,12 @@ public sealed class AccountExportService(string connectionString, TimeProvider c
         row.SnapshotAt is { } snapshot ? new DateTimeOffset(DateTime.SpecifyKind(snapshot, DateTimeKind.Utc)) : null,
         row.ExpiresAt is { } expires ? new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)) : null,
         row.ErrorCode);
+
+    private sealed class ConsentExportRow
+    {
+        public string[] AllowedScopes { get; set; } = [];
+        public string[] GatewayScopes { get; set; } = [];
+    }
 
     private sealed class AccountRow
     {

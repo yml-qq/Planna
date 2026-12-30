@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { MemoryBridge, type DesktopBridge } from './api'
 import { createGoalStore, filterGoals } from './goals'
 
-function createStore(token = 'token') {
+function createStore(signedIn = true) {
   const bridge = new MemoryBridge()
   const store = createGoalStore(bridge, {
     baseUrl: () => 'http://127.0.0.1:5080',
-    token: () => token
+    signedIn: () => signedIn
   })
   return { bridge, store }
 }
@@ -32,7 +32,7 @@ describe('goal store', () => {
     expect(await store.create('   ')).toBeNull()
     expect(store.error.value).toBe('INVALID_GOAL')
 
-    const signedOut = createStore('')
+    const signedOut = createStore(false)
     expect(await signedOut.store.create('Ship')).toBeNull()
     expect(signedOut.store.error.value).toBe('GOAL_SIGNED_OUT')
   })
@@ -71,8 +71,8 @@ describe('goal store', () => {
 
   it('maps version conflicts from the bridge', async () => {
     const bridge = new MemoryBridge()
-    const goal = await bridge.goalCreate('', 'token', { title: 'Ship' })
-    await bridge.goalUpdate('', 'token', goal.id, goal.version, { title: 'Renamed' })
+    const goal = await bridge.goalCreate('', { title: 'Ship' })
+    await bridge.goalUpdate('', goal.id, goal.version, { title: 'Renamed' })
     const failing: DesktopBridge = new Proxy(bridge, {
       get(target, property, receiver) {
         if (property === 'goalUpdate') {
@@ -85,7 +85,7 @@ describe('goal store', () => {
     })
     const store = createGoalStore(failing, {
       baseUrl: () => '',
-      token: () => 'token'
+      signedIn: () => true
     })
     await store.refresh()
     expect(await store.setStatus(goal.id, 'archived')).toBe(false)
@@ -113,7 +113,7 @@ describe('goal AI breakdown', () => {
 
   it('maps AI unavailable errors and requires a token', async () => {
     const bridge = new MemoryBridge()
-    const goal = await bridge.goalCreate('', 'token', { title: 'Ship' })
+    const goal = await bridge.goalCreate('', { title: 'Ship' })
     const failing: DesktopBridge = new Proxy(bridge, {
       get(target, property, receiver) {
         if (property === 'goalBreakdownPreview') {
@@ -124,12 +124,12 @@ describe('goal AI breakdown', () => {
         return Reflect.get(target, property, receiver)
       }
     })
-    const store = createGoalStore(failing, { baseUrl: () => '', token: () => 'token' })
+    const store = createGoalStore(failing, { baseUrl: () => '', signedIn: () => true })
     await store.refresh()
     expect(await store.previewBreakdown(goal.id)).toBe(false)
     expect(store.error.value).toBe('AI_UNAVAILABLE')
 
-    const signedOut = createStore('')
+    const signedOut = createStore(false)
     expect(await signedOut.store.previewBreakdown('goal-1')).toBe(false)
     expect(signedOut.store.error.value).toBe('GOAL_SIGNED_OUT')
   })
@@ -244,8 +244,8 @@ describe('goal deletion', () => {
 
   it('maps delete conflicts', async () => {
     const bridge = new MemoryBridge()
-    const goal = await bridge.goalCreate('', 'token', { title: 'Ship' })
-    await bridge.goalUpdate('', 'token', goal.id, goal.version, { title: 'Renamed' })
+    const goal = await bridge.goalCreate('', { title: 'Ship' })
+    await bridge.goalUpdate('', goal.id, goal.version, { title: 'Renamed' })
     const failing: DesktopBridge = new Proxy(bridge, {
       get(target, property, receiver) {
         if (property === 'goalDelete') {
@@ -256,7 +256,7 @@ describe('goal deletion', () => {
         return Reflect.get(target, property, receiver)
       }
     })
-    const store = createGoalStore(failing, { baseUrl: () => '', token: () => 'token' })
+    const store = createGoalStore(failing, { baseUrl: () => '', signedIn: () => true })
     await store.refresh()
     expect(await store.deleteGoal(store.goals.value[0]!)).toBe(false)
     expect(store.error.value).toBe('VERSION_CONFLICT')
@@ -266,7 +266,7 @@ describe('goal deletion', () => {
 describe('AI retry backoff', () => {
   it('backs off after rate limiting and retries after the cooldown', async () => {
     const bridge = new MemoryBridge()
-    const goal = await bridge.goalCreate('', 'token', { title: 'Ship' })
+    const goal = await bridge.goalCreate('', { title: 'Ship' })
     let calls = 0
     const flaky: DesktopBridge = new Proxy(bridge, {
       get(target, property, receiver) {
@@ -280,7 +280,7 @@ describe('AI retry backoff', () => {
         return Reflect.get(target, property, receiver)
       }
     })
-    const store = createGoalStore(flaky, { baseUrl: () => '', token: () => 'token' })
+    const store = createGoalStore(flaky, { baseUrl: () => '', signedIn: () => true })
     await store.refresh()
     const now = Date.now()
     const spy = vi.spyOn(Date, 'now').mockReturnValue(now)

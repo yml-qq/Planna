@@ -37,6 +37,34 @@ internal static class AuthMaintenanceSmoke
         var revokedHash = Guid.NewGuid().ToString("N");
         var activeHash = Guid.NewGuid().ToString("N");
         await Execute(connection, "INSERT INTO users(id,email) VALUES($1,'maintenance-owner@example.test')", owner);
+        var oldResult = Guid.NewGuid();
+        var freshResult = Guid.NewGuid();
+        var oldResetResult = Guid.NewGuid();
+        var freshResetResult = Guid.NewGuid();
+        var oldChangeResult = Guid.NewGuid();
+        var freshChangeResult = Guid.NewGuid();
+        var oldEmailChangeResult = Guid.NewGuid();
+        var freshEmailChangeResult = Guid.NewGuid();
+        await Execute(connection, """
+            INSERT INTO auth_registration_results(request_key,request_hash,user_id,created_at)
+            VALUES ($1,repeat('C',64),$3,now()-interval '25 hours'),
+                   ($2,repeat('D',64),$3,now()-interval '23 hours')
+            """, oldResult, freshResult, owner);
+        await Execute(connection, """
+            INSERT INTO auth_password_reset_results(request_key,request_hash,user_id,created_at)
+            VALUES ($1,repeat('E',64),$3,now()-interval '25 hours'),
+                   ($2,repeat('F',64),$3,now()-interval '23 hours')
+            """, oldResetResult, freshResetResult, owner);
+        await Execute(connection, """
+            INSERT INTO auth_password_change_results(request_key,request_hash,user_id,created_at)
+            VALUES ($1,repeat('1',64),$3,now()-interval '25 hours'),
+                   ($2,repeat('2',64),$3,now()-interval '23 hours')
+            """, oldChangeResult, freshChangeResult, owner);
+        await Execute(connection, """
+            INSERT INTO auth_email_change_results(request_key,request_hash,user_id,created_at)
+            VALUES ($1,repeat('3',64),$3,now()-interval '25 hours'),
+                   ($2,repeat('4',64),$3,now()-interval '23 hours')
+            """, oldEmailChangeResult, freshEmailChangeResult, owner);
         await Execute(connection, """
             INSERT INTO device_sessions(id,user_id,device_name,platform,refresh_token_hash,revoked_at)
             VALUES ($1,$2,'Revoked','windows',$3,now()-interval '31 days'),
@@ -56,7 +84,9 @@ internal static class AuthMaintenanceSmoke
         var maintenance = new AuthQueueMaintenance(db, TimeProvider.System);
         var snapshot = await maintenance.RunOnceAsync(CancellationToken.None);
         if (snapshot.DeletedChallenges < 1 || snapshot.DeletedRevokedTokens < 1 ||
-            snapshot.DeletedLoginFailures < 1 ||
+            snapshot.DeletedLoginFailures < 1 || snapshot.DeletedRegistrationResults < 1 ||
+            snapshot.DeletedPasswordResetResults < 1 || snapshot.DeletedPasswordChangeResults < 1 ||
+            snapshot.DeletedEmailChangeResults < 1 ||
             !snapshot.BacklogAlert || snapshot.OldestWaitingSeconds < 170)
             throw new InvalidOperationException("Maintenance did not clean records or detect backlog.");
         if (await Scalar(connection, "SELECT count(*) FROM auth_login_challenges WHERE id=$1", oldChallenge) != 0 ||
@@ -64,6 +94,14 @@ internal static class AuthMaintenanceSmoke
             await Scalar(connection, "SELECT count(*) FROM auth_login_challenges WHERE id=$1", freshChallenge) != 1 ||
             await Scalar(connection, "SELECT count(*) FROM auth_login_failures WHERE id=$1", oldFailure) != 0 ||
             await Scalar(connection, "SELECT count(*) FROM auth_login_failures WHERE id=$1", freshFailure) != 1 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_registration_results WHERE request_key=$1", oldResult) != 0 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_registration_results WHERE request_key=$1", freshResult) != 1 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_password_reset_results WHERE request_key=$1", oldResetResult) != 0 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_password_reset_results WHERE request_key=$1", freshResetResult) != 1 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_password_change_results WHERE request_key=$1", oldChangeResult) != 0 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_password_change_results WHERE request_key=$1", freshChangeResult) != 1 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_email_change_results WHERE request_key=$1", oldEmailChangeResult) != 0 ||
+            await Scalar(connection, "SELECT count(*) FROM auth_email_change_results WHERE request_key=$1", freshEmailChangeResult) != 1 ||
             await Scalar(connection, "SELECT count(*) FROM refresh_token_history WHERE token_hash=$1", revokedHash) != 0 ||
             await Scalar(connection, "SELECT count(*) FROM refresh_token_history WHERE token_hash=$1", activeHash) != 1)
             throw new InvalidOperationException("Maintenance crossed a retention or replay-safety boundary.");
@@ -74,7 +112,9 @@ internal static class AuthMaintenanceSmoke
             """, waitingChallenge);
         var second = await maintenance.RunOnceAsync(CancellationToken.None);
         if (second.DeletedChallenges != 0 || second.DeletedRevokedTokens != 0 ||
-            second.DeletedLoginFailures != 0 || second.BacklogAlert)
+            second.DeletedLoginFailures != 0 || second.DeletedRegistrationResults != 0 ||
+            second.DeletedPasswordResetResults != 0 || second.DeletedPasswordChangeResults != 0 ||
+            second.DeletedEmailChangeResults != 0 || second.BacklogAlert)
             throw new InvalidOperationException("Maintenance was not idempotent or backlog did not clear.");
         Console.WriteLine("PASS: auth queue backlog signal, 24h challenge/failure cleanup, revoked-only token cleanup");
     }

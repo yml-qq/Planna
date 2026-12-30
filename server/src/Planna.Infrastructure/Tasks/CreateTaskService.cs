@@ -14,7 +14,7 @@ public sealed class CreateTaskService(TaskWriteContext db, TimeProvider clock) :
     {
         if (ownerId == Guid.Empty || mutationId == Guid.Empty || request.Id == Guid.Empty || request.ListId == Guid.Empty ||
             string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 500 ||
-            (request.Description?.Length ?? 0) > 20000 || request.Priority is < 0 or > 3 ||
+            (request.Description?.Length ?? 0) > 20000 || request.Priority is < 0 or > 4 ||
             request.EstimateMinutes is < 1 or > 1440 ||
             request.AllDay && request.DueAt is not null || !request.AllDay && request.DueLocalDate is not null ||
             request.DueAt < request.StartAt ||

@@ -1,0 +1,18 @@
+{
+  "request_id": "018f4400-1234-7000-8000-000000000101",
+  "status": "completed",
+  "provider": "mock",
+  "model": "mock-model",
+  "response_format": "json_object",
+  "output": {
+    "title": "synthetic task"
+  },
+  "text": "{\"title\":\"synthetic task\"}",
+  "usage": {
+    "input_tokens": 42,
+    "output_tokens": 12,
+    "total_tokens": 54,
+    "source": "estimated"
+  },
+  "finish_reason": "stop"
+}

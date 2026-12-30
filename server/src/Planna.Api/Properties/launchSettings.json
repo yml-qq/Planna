@@ -1,23 +1,30 @@
 {
-  "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
     "http": {
       "commandName": "Project",
-      "dotnetRunMessages": true,
       "launchBrowser": true,
-      "applicationUrl": "http://localhost:5142",
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      }
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "PLANNADB_CONNECTION": "Host=8.152.206.196;Port=5432;Database=planna_db_dev;Username=padmin;Password=Padmin997106.",
+        "JWT_ISSUER": "http://localhost:5142",
+        "JWT_AUDIENCE": "planna-desktop",
+        "JWT_SIGNING_KEY": "6c0834257b65a6c277b6de440b717299bdec9ad3efcc90808f2a009cbee4fc5e",
+        "AUTH_CODE_PEPPER": "f22f97c3a030d1403c0faa17e004154964aaa77504247c01b60b11bae87cce6e",
+        "AUTH_OUTBOX_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "AI_PROVIDER": "rule_based"
+      },
+      "dotnetRunMessages": true,
+      "applicationUrl": "http://localhost:5142"
     },
     "https": {
       "commandName": "Project",
-      "dotnetRunMessages": true,
       "launchBrowser": true,
-      "applicationUrl": "https://localhost:7147;http://localhost:5142",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
-      }
+      },
+      "dotnetRunMessages": true,
+      "applicationUrl": "https://localhost:7147;http://localhost:5142"
     }
-  }
+  },
+  "$schema": "https://json.schemastore.org/launchsettings.json"
 }

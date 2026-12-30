@@ -84,3 +84,5 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Check shell and commands
         run: cargo check
+      - name: Test shell
+        run: cargo test

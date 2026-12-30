@@ -13,7 +13,7 @@ export function filterGoals(goals: Goal[], includeArchived: boolean): Goal[] {
 
 export interface GoalStoreOptions {
   baseUrl: () => string
-  token: () => string | null
+  signedIn: () => boolean
 }
 
 export interface GoalStore {
@@ -55,22 +55,20 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
   const breakdownLoading = ref(false)
   const aiRetryAt = ref<number | null>(null)
 
-  function tokenOrNull(): string | null {
-    const token = options.token()
-    if (!token) {
+  function ensureSignedIn(): boolean {
+    if (!options.signedIn()) {
       error.value = 'GOAL_SIGNED_OUT'
-      return null
+      return false
     }
-    return token
+    return true
   }
 
   async function refresh(): Promise<void> {
-    const token = tokenOrNull()
-    if (!token) return
+    if (!ensureSignedIn()) return
     loading.value = true
     error.value = null
     try {
-      goals.value = await bridge.goalList(options.baseUrl(), token)
+      goals.value = await bridge.goalList(options.baseUrl())
     } catch (failure) {
       error.value = errorCode(failure)
     } finally {
@@ -84,12 +82,11 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
       error.value = 'INVALID_GOAL'
       return null
     }
-    const token = tokenOrNull()
-    if (!token) return null
+    if (!ensureSignedIn()) return null
     loading.value = true
     error.value = null
     try {
-      const goal = await bridge.goalCreate(options.baseUrl(), token, {
+      const goal = await bridge.goalCreate(options.baseUrl(), {
         title: trimmed,
         targetDate: targetDate === '' ? null : targetDate ?? null
       })
@@ -104,8 +101,7 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
   }
 
   async function setStatus(goalId: string, status: GoalState): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     const goal = goals.value.find((candidate) => candidate.id === goalId)
     if (!goal) {
       error.value = 'GOAL_NOT_FOUND'
@@ -114,7 +110,7 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
     loading.value = true
     error.value = null
     try {
-      const updated = await bridge.goalUpdate(options.baseUrl(), token, goalId, goal.version, {
+      const updated = await bridge.goalUpdate(options.baseUrl(), goalId, goal.version, {
         status
       })
       goals.value = goals.value.map((candidate) => (candidate.id === goalId ? updated : candidate))
@@ -133,12 +129,11 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
       error.value = 'INVALID_GOAL'
       return false
     }
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     loading.value = true
     error.value = null
     try {
-      await bridge.goalAddMilestone(options.baseUrl(), token, goalId, { title: trimmed })
+      await bridge.goalAddMilestone(options.baseUrl(), goalId, { title: trimmed })
       await refresh()
       return true
     } catch (failure) {
@@ -163,12 +158,11 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
       error.value = 'INVALID_GOAL'
       return false
     }
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     loading.value = true
     error.value = null
     try {
-      const updated = await bridge.goalUpdate(options.baseUrl(), token, goalId, goal.version, {
+      const updated = await bridge.goalUpdate(options.baseUrl(), goalId, goal.version, {
         title,
         description: patch.description ?? goal.description,
         targetDate: patch.targetDate === undefined ? goal.targetDate : patch.targetDate
@@ -184,12 +178,11 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
   }
 
   async function deleteGoal(goal: Goal): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     loading.value = true
     error.value = null
     try {
-      await bridge.goalDelete(options.baseUrl(), token, goal.id, goal.version)
+      await bridge.goalDelete(options.baseUrl(), goal.id, goal.version)
       goals.value = goals.value.filter((candidate) => candidate.id !== goal.id)
       const nextSuggestions = { ...suggestions.value }
       delete nextSuggestions[goal.id]
@@ -221,14 +214,13 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
     }
     const targetIndex = direction === 'up' ? index - 1 : index + 1
     if (targetIndex < 0 || targetIndex >= ordered.length) return false
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     loading.value = true
     error.value = null
     try {
       const ids = ordered.map((item) => item.id)
       ;[ids[index], ids[targetIndex]] = [ids[targetIndex]!, ids[index]!]
-      const updated = await bridge.goalReorderMilestones(options.baseUrl(), token, goalId,
+      const updated = await bridge.goalReorderMilestones(options.baseUrl(), goalId,
         goal.version, ids)
       goals.value = goals.value.map((candidate) => (candidate.id === goalId ? updated : candidate))
       return true
@@ -241,12 +233,11 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
   }
 
   async function removeMilestone(goalId: string, milestone: Milestone): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     loading.value = true
     error.value = null
     try {
-      await bridge.goalDeleteMilestone(options.baseUrl(), token, goalId, milestone.id, milestone.version)
+      await bridge.goalDeleteMilestone(options.baseUrl(), goalId, milestone.id, milestone.version)
       await refresh()
       return true
     } catch (failure) {
@@ -258,14 +249,12 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
   }
 
   async function toggleMilestone(goalId: string, milestone: Milestone): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     loading.value = true
     error.value = null
     try {
       await bridge.goalUpdateMilestone(
         options.baseUrl(),
-        token,
         goalId,
         milestone.id,
         milestone.version,
@@ -282,8 +271,7 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
   }
 
   async function previewBreakdown(goalId: string, guidance?: string): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     breakdownLoading.value = true
     error.value = null
     try {
@@ -296,7 +284,7 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
         goal.milestones.map((milestone) => milestone.title.trim().toLowerCase())
       )
       const seen = new Set<string>()
-      const raw = await bridge.goalBreakdownPreview(options.baseUrl(), token, goalId, guidance)
+      const raw = await bridge.goalBreakdownPreview(options.baseUrl(), goalId, guidance)
       const items = raw.filter((item) => {
         const key = item.title.trim().toLowerCase()
         if (key.length === 0 || existing.has(key) || seen.has(key)) return false
@@ -326,12 +314,11 @@ export function createGoalStore(bridge: DesktopBridge, options: GoalStoreOptions
   }
 
   async function addSuggestion(goalId: string, suggestion: GoalBreakdownSuggestion): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
+    if (!ensureSignedIn()) return false
     breakdownLoading.value = true
     error.value = null
     try {
-      await bridge.goalAddMilestone(options.baseUrl(), token, goalId, { title: suggestion.title })
+      await bridge.goalAddMilestone(options.baseUrl(), goalId, { title: suggestion.title })
       suggestions.value = {
         ...suggestions.value,
         [goalId]: (suggestions.value[goalId] ?? []).filter((item) => item !== suggestion)

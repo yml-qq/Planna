@@ -54,7 +54,7 @@ public sealed class StepCreateService(TaskWriteContext db, TimeProvider clock) :
         var revision = await db.Database.SqlQuery<long>(
             $"SELECT revision AS \"Value\" FROM owner_sync_clocks WHERE owner_id={ownerId}").SingleAsync(ct);
         var now = clock.GetUtcNow();
-        var view = new StepView(request.Id, title, false, position, request.EstimateMinutes, 1);
+        var view = new StepView(request.Id, taskId, title, false, position, request.EstimateMinutes, 1);
         db.Changes.Add(new SyncChangeRow
         {
             OwnerId = ownerId,

@@ -6,7 +6,13 @@ public sealed record TaskListView(
     [property: JsonPropertyName("id")] Guid Id,
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("kind")] string Kind,
-    [property: JsonPropertyName("version")] long Version);
+    [property: JsonPropertyName("version")] long Version,
+    [property: JsonPropertyName("description")] string Description,
+    [property: JsonPropertyName("color")] string? Color,
+    [property: JsonPropertyName("parent_id")] Guid? ParentId,
+    [property: JsonPropertyName("layout")] string Layout,
+    [property: JsonPropertyName("sort_order")] decimal SortOrder,
+    [property: JsonPropertyName("icon")] string? Icon = null);
 
 public sealed record TaskListsView(
     [property: JsonPropertyName("items")] IReadOnlyList<TaskListView> Items);
@@ -14,7 +20,13 @@ public sealed record TaskListsView(
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateTaskListRequest(
     [property: JsonPropertyName("id")] Guid Id,
-    [property: JsonPropertyName("name")] string Name);
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("description")] string? Description = null,
+    [property: JsonPropertyName("color")] string? Color = null,
+    [property: JsonPropertyName("icon")] string? Icon = null,
+    [property: JsonPropertyName("parent_id")] Guid? ParentId = null,
+    [property: JsonPropertyName("layout")] string? Layout = null,
+    [property: JsonPropertyName("sort_order")] decimal? SortOrder = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TaskListPatch(

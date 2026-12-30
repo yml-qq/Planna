@@ -52,6 +52,7 @@ internal static class HttpSecuritySmoke
         AssertNoStackTrace(await oversized.Content.ReadAsStringAsync());
 
         // AI endpoints are rate limited per owner (test limit = 3/min).
+        await Exec(db, "INSERT INTO ai_consents(owner_id,allowed_scopes) VALUES($1,ARRAY['task_drafts'])", owner);
         for (var i = 0; i < 3; i++)
         {
             var ok = await Parse(client, token);
@@ -88,7 +89,7 @@ internal static class HttpSecuritySmoke
         using var request = new HttpRequestMessage(HttpMethod.Post, "/ai/parse")
         {
             Content = new StringContent(
-                "{\"input\":\"买牛奶\",\"context\":{\"time_zone\":\"Asia/Shanghai\",\"now\":\"2026-11-11T12:00:00Z\"}}",
+                "{\"input\":\"买牛奶\",\"context\":{\"time_zone\":\"Asia/Shanghai\",\"now\":\"2026-11-11T12:00:00Z\"},\"allowed_scopes\":[\"task_drafts\"]}",
                 Encoding.UTF8, "application/json")
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

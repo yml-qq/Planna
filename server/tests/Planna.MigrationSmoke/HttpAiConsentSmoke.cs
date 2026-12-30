@@ -45,6 +45,8 @@ internal static class HttpAiConsentSmoke
 
         // Scoped parsing requires a matching persisted consent.
         await AssertCode(await Parse(client, token, ["task_drafts"]), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
+        await AssertCode(await Parse(client, token, [], omitScopes: true), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
+        await AssertCode(await Parse(client, token, []), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
 
         var key = Guid.NewGuid();
         var body = "{\"allowed_scopes\":[\"task_drafts\",\"task_notes\"]}";
@@ -69,7 +71,8 @@ internal static class HttpAiConsentSmoke
             HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
         await AssertCode(await Parse(client, token, ["task_notes"]), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
         await AssertCode(await Parse(client, token, ["root"]), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
-        Check(await Parse(client, token, []), HttpStatusCode.OK);
+        await AssertCode(await Parse(client, token, [], omitScopes: true), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
+        await AssertCode(await Parse(client, token, []), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
 
         await AssertCode(await PutConsent(client, token, Guid.NewGuid(), "{\"allowed_scopes\":[\"root\"]}"),
             HttpStatusCode.UnprocessableEntity, "INVALID_SCOPE");
@@ -82,6 +85,8 @@ internal static class HttpAiConsentSmoke
         if ((await revoked.Content.ReadFromJsonAsync<AiConsentView>())?.AllowedScopes.Count != 0)
             throw new InvalidOperationException("AI consent revocation failed.");
         await AssertCode(await Parse(client, token, ["task_drafts"]), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
+        await AssertCode(await Parse(client, token, [], omitScopes: true), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
+        await AssertCode(await Parse(client, token, []), HttpStatusCode.Forbidden, "AI_SCOPE_DENIED");
 
         // Consent is per owner.
         if ((await GetConsentView(client, foreignToken)).AllowedScopes.Count != 0)
@@ -130,11 +135,12 @@ internal static class HttpAiConsentSmoke
         return await client.SendAsync(request);
     }
 
-    private static async Task<HttpResponseMessage> Parse(HttpClient client, string token, string[] scopes)
+    private static async Task<HttpResponseMessage> Parse(HttpClient client, string token, string[] scopes,
+        bool omitScopes = false)
     {
         var json = "{\"input\":\"买牛奶\",\"context\":{\"time_zone\":\"Asia/Shanghai\"," +
                    "\"now\":\"2026-11-11T12:00:00Z\"}" +
-                   (scopes.Length == 0 ? "" : ",\"allowed_scopes\":[" +
+                   (omitScopes ? "" : ",\"allowed_scopes\":[" +
                        string.Join(",", scopes.Select(x => "\"" + x + "\"")) + "]") + "}";
         using var request = new HttpRequestMessage(HttpMethod.Post, "/ai/parse")
         {

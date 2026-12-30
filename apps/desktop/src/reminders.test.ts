@@ -25,6 +25,12 @@ function habit(id: string, overrides: Partial<Habit> = {}): Habit {
     pausedAt: null,
     version: 1,
     updatedAt: '',
+    icon: '😊',
+    goalType: 'once',
+    startDate: '2026-01-01',
+    durationDays: null,
+    reminderTime: null,
+    autoLog: true,
     ...overrides
   }
 }

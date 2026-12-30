@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils'
 import * as axe from 'axe-core'
 import { beforeAll, describe, expect, it } from 'vitest'
-import ConfirmDialog from './ConfirmDialog.vue'
+import ConfirmDialog from './shared/components/ConfirmDialog.vue'
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {

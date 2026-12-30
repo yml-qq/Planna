@@ -3,5 +3,13 @@
   "identifier": "default",
   "description": "Default capability: main window may invoke the shell's own commands only.",
   "windows": ["main"],
-  "permissions": ["core:default", "notification:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "notification:default",
+    "dialog:default"
+  ]
 }

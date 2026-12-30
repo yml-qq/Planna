@@ -1,10 +1,14 @@
 # 09｜AI Orchestrator、工具调用、提示词及模型评估架构
 
+> AGT-00.1 生效说明：本文件的 C# `PlanStore`/`ActionExecutor` 与远端计划流程描述既有服务端 AI API 的兼容边界。新增桌面 Agent 按 ADR-028～030 在本地 Rust 编排、审批和提交；.NET 负责现有规则型 AI API 与拟扩的模型 Gateway。详细实施契约见 `docs/ai-agent/AI-AGENT-MASTER-SPEC.md` V2.1。服务端 PostgreSQL 当前保存明文任务/笔记。
+
 ## 1. 设计原则
 
 模型只负责推断/解释，不负责直接执行数据库写入。工具调用经过：`鉴权→scope 校验→模型输出 schema 校验→领域约束验证→计划快照→用户确认→事务执行→审计/撤销`。提供统一 Provider 接口，不锁定 DeepSeek/Qwen/OpenAI 的某个具体型号；按上线时模型能力与成本验证。
 
 ## 2. 模块边界
+
+以下是逻辑能力清单，不能全当成现有代码。现有 `RuleBasedParseProvider`、`RuleBasedBreakdownProvider`、`RuleBasedPlanScheduler` 与 `/ai/parse|breakdowns|plans|consent` 是服务端规则型能力；通用 LLM、流式 Gateway、本地 Agent Runtime/Tool Registry 尚待 AGT-01～07。桌面 Agent 的 ContextBuilder、Tool Registry、PlanStore、ActionExecutor 优先位于 `apps/desktop/core/src/agent/`，不能循环调用单项 Tauri 命令执行批量操作。
 
 - `IntentRouter`：规则/轻量模型先识别 create/edit/search/plan/reflect；对含糊语句可返回 clarification。
 - `ContextBuilder`：最小化 context，传用户当前时区、明确授权任务 ID、固定日程和偏好，不全量上传历史。
@@ -16,6 +20,8 @@
 - `Evaluation`：合成输入 + 标准答案 + 端到端执行回归，每次调整模型/提示词前后比较。
 
 ## 3. C# 接口草案
+
+本节接口是 .NET Gateway/既有远端 API 的示意，不代表桌面本地 Agent 的写入权威。
 
 ```csharp
 public interface IAiProvider
@@ -48,6 +54,8 @@ public enum AiIntent { ParseTask, BreakDownTask, PlanSchedule, ReviewWeek }
 
 ## 5. 计划状态机与事务控制
 
+对新桌面 Agent，业务数据、outbox、幂等回执/审计及提案状态须在同一 SQLite 写事务提交；提醒由现有引擎在提交后 wake/reconcile。现有服务端远端 apply 继续兼容，但同一动作不得由桌面 Agent 同时调用远端 apply 和本地写入。`/ai/parse` 已修复缺/空 `allowed_scopes` 跳过 consent 的缺口；新增 Gateway 入口仍须独立验证授权。
+
 `draft → validated → awaiting_confirmation → applied/expired/rejected/failed`。计划生成时记录被引用对象的 `id/version`，hash 包含排序后的操作和版本；应用时：验证未过期、权限不变、相关实体版本匹配、操作类型允许、数据合法 → 一笔事务写任务/时间块/审计/sync changes → 将 plan 标为 applied。重复确认返回同一执行结果。
 
 任务拆解使用独立的持久化草案：模型只提出 1~20 步；用户编辑使快照哈希和确认 token 更新；apply 验证 owner、任务版本、授权、到期和预算，整组创建步骤并写审计与 sync changes。模型或客户端不得直接发送任意步骤到 apply。确认 token 只存哈希。
@@ -55,6 +63,8 @@ public enum AiIntent { ParseTask, BreakDownTask, PlanSchedule, ReviewWeek }
 支持“只接受部分变更”的话，必须从选中的操作子集重新生成校验通过的计划快照，不能让客户端提交任意修改后的操作集合。
 
 ## 6. 排程算法（确定性核心）
+
+完整排程算法属于目标契约；当前本地未具备独立日历事件、时间块、可用时段、依赖与范围版本。AGT-06 首发限于受限任务排序与可行建议，展示缺失约束；上述契约完整后才开放可执行时间块的完整硬约束验收。
 
 输入：tasks(p,due,estimate,dependencies,split_allowed)、calendar(fixed blocks)、availability(work hours,buffers,max_daily_hours)、timezone、horizon。
 

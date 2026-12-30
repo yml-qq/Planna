@@ -16,6 +16,7 @@
 - 必填：`PLANNADB_CONNECTION`、`JWT_ISSUER`、`JWT_AUDIENCE`、`JWT_SIGNING_KEY`（≥32 字节）、`AUTH_CODE_PEPPER`（≥32 字节）、`AUTH_OUTBOX_KEY`。
 - 可选：`AUTH_TRUSTED_PROXIES`（仅可信上游 IP）、`AI_PROVIDER`（`none` 关闭）、`AI_RATE_LIMIT_PER_MINUTE`、SMTP 与 `PRIVACY_*`（worker）。
 - 启动即失败：缺少必填项或长度不足会抛 `InvalidOperationException`，不会带病启动。
+- API、Worker 和迁移工具以 framework-dependent 模式发布；部署主机的 `Microsoft.NETCore.App` 和 `Microsoft.AspNetCore.App` 运行时须更新至 .NET 10.0.16 或更高的 10.0 补丁版本（GHSA-jhxf-6qff-p2jg）。发布前用 `dotnet --list-runtimes` 核对；应用内的 NuGet 修复包不会更新主机运行时。
 
 ## 3. 发布步骤（无签名材料时可执行）
 

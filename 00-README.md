@@ -4,6 +4,8 @@
 > 基线版本：v0.1 / 2026-11-03  
 > 定位：面向中国大陆个人用户的现代化、轻量级、AI 原生、个人优先的智能任务与时间管理 App；隐私可控，多端离线优先。  
 > **技术决策已锁定：后端 C# / ASP.NET Core（.NET 10.0）；简单 CRUD 使用 EF Core，复杂查询使用 Dapper，分别实现数据访问；桌面 Tauri 2（前端 Vue 3 + TypeScript）；Android Kotlin + Jetpack Compose；iOS Swift + SwiftUI。移动端不使用 Flutter、React Native 或 Tauri Mobile。**
+>
+> 桌面 Vue 界面按 `docs/12-DESKTOP-TAURI.md` 与 ADR-022 移除后重建：Raycast 风格（轻量、快捷、精致），组件和图标只在使用处按需引入。Rust commands、SQLite 与同步不随界面丢弃。
 
 ## 01. 如何使用本套文档
 
@@ -183,6 +185,12 @@
 | 170 | `docs/170-NOTE-05c-preview-cache-cleanup.md` | 预览复用缓存与临时文件清理 |
 | 171 | `docs/171-NOTE-05c-preview-lru.md` | 预览缓存 LRU 上限 |
 | 172 | `docs/172-V1-CLOSURE-AUDIT.md` | V1.0 自动化切片收尾审计 |
+| 173 | `docs/173-AUTH-07.md` | 邮箱密码注册、登录与滑动 30 天刷新会话 |
+| 174 | `docs/174-AUTH-08.md` | 桌面端 Rust 内存会话、系统凭据库与 SQLite 账号绑定 |
+| 175 | `docs/175-AUTH-09.md` | Vue 注册登录、离线账号态与设备会话管理 |
+| 176 | `docs/176-AUTH-10.md` | 邮箱验证码重置密码与旧验证码账号设置密码 |
+| 177 | `docs/177-AUTH-11.md` | 已登录状态修改密码与其他会话撤销 |
+| 178 | `docs/178-AUTH-12.md` | 已登录状态修改邮箱与其他会话撤销 |
 | - | `spec/openapi.yaml` | 可用于 SDK 生成的核心 API 契约初稿 |
 | - | `spec/task.schema.json` | 任务记录 JSON Schema |
 | - | `spec/ai-plan.schema.json` | AI 计划预览 JSON Schema |

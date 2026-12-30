@@ -68,5 +68,7 @@ public interface IApplyBreakdown
 // Provider abstraction for step drafting; the first stage is deterministic and never writes data.
 public interface IAiBreakdownProvider
 {
+    bool UsesExternalModel => false;
+
     IReadOnlyList<BreakdownStepView> Generate(string title, string? guidance);
 }

@@ -16,9 +16,11 @@ internal sealed class LoginEmailWorker(
                     var snapshot = await scope.ServiceProvider.GetRequiredService<AuthQueueMaintenance>()
                         .RunOnceAsync(stoppingToken);
                     logger.LogInformation(
-                        "AUTH_EMAIL_QUEUE_HEARTBEAT pending={Pending} leased={Leased} failed={Failed} oldest_waiting_seconds={OldestWaitingSeconds} deleted_challenges={DeletedChallenges} deleted_revoked_tokens={DeletedRevokedTokens} deleted_login_failures={DeletedLoginFailures}",
+                        "AUTH_EMAIL_QUEUE_HEARTBEAT pending={Pending} leased={Leased} failed={Failed} oldest_waiting_seconds={OldestWaitingSeconds} deleted_challenges={DeletedChallenges} deleted_revoked_tokens={DeletedRevokedTokens} deleted_login_failures={DeletedLoginFailures} deleted_registration_results={DeletedRegistrationResults} deleted_password_reset_results={DeletedPasswordResetResults} deleted_password_change_results={DeletedPasswordChangeResults} deleted_email_change_results={DeletedEmailChangeResults}",
                         snapshot.Pending, snapshot.Leased, snapshot.Failed, snapshot.OldestWaitingSeconds,
-                        snapshot.DeletedChallenges, snapshot.DeletedRevokedTokens, snapshot.DeletedLoginFailures);
+                        snapshot.DeletedChallenges, snapshot.DeletedRevokedTokens, snapshot.DeletedLoginFailures,
+                        snapshot.DeletedRegistrationResults, snapshot.DeletedPasswordResetResults,
+                        snapshot.DeletedPasswordChangeResults, snapshot.DeletedEmailChangeResults);
                     if (snapshot.BacklogAlert)
                         logger.LogError(
                             "AUTH_EMAIL_QUEUE_BACKLOG pending={Pending} leased={Leased} oldest_waiting_seconds={OldestWaitingSeconds}",

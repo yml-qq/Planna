@@ -7,7 +7,7 @@
 - Git、一个支持提交/CI 的远程仓库；每次特性使用独立分支/PR。
 - .NET SDK 10.0、C# 编辑器与 EF Core CLI；服务端 ASP.NET Core 与 Worker Service。Tauri 桌面仍需 Rust stable、Cargo、rustfmt 和 clippy。
 - Docker Engine/Desktop + Compose V2，用于本地 PostgreSQL、Redis、对象存储 mock。
-- Node.js LTS + pnpm，桌面 Tauri Vue/TS 环境；Windows/macOS/Linux Tauri 系统依赖参照 Tauri 2 官方安装文档。
+- Node.js LTS + pnpm，桌面工程在 `apps/desktop`。界面为 Vue 3、TypeScript、Vite、Tailwind CSS，并按 `docs/12-DESKTOP-TAURI.md` 按需引入组件。本地数据经 Rust commands 与 rusqlite，不在页面里写 SQL。Windows/macOS/Linux Tauri 系统依赖参照 Tauri 2 官方安装文档。
 - Android Studio Stable、Android SDK、Kotlin/Gradle、模拟器与至少一台 Android 真机。
 - macOS + Xcode Stable、命令行工具、iOS Simulator、Apple 开发者账号（发布/签名阶段）；Linux/Windows 无法原生完成 iOS 构建。
 - PostgreSQL 18（Docker），EF Core migration 工具及 CI 测试数据库；Dapper 查询在真实 PostgreSQL 上验证。
@@ -81,6 +81,25 @@ docker compose version
 - “iOS 模拟器能收提醒但真机没有”：排查权限、Focus、通知配置、设备/证书差异。
 - “两设备任务数量不一致”：先检查 outbox、owner revision、cursor、conflict，禁止手动清表。
 - “AI 能解析但没有创建任务”：正常；草案必须用户确认，再调用应用服务提交。
+
+### 真实 SMTP 发信（MailKit）
+
+Worker 使用 MailKit 发送验证码邮件，支持阿里云邮件推送等 SMTP 服务。配置以下配置项（推荐用 `dotnet user-secrets --project server/src/Planna.Worker` 保存到本机，不要写入仓库）：
+
+- `SMTP_HOST`（阿里云：`smtpdm.aliyun.com`）
+- `SMTP_PORT`（SSL 465：`465`）
+- `SMTP_SSL`（`true` 使用 SslOnConnect；`false` 使用 STARTTLS）
+- `SMTP_USER`、`SMTP_PASSWORD`、`SMTP_FROM`
+
+`Planna.Worker` 的 `launchSettings.json` 默认设置 `DOTNET_ENVIRONMENT=Development`，因此本地 `dotnet run --project server/src/Planna.Worker` 会自动加载本机 user-secrets；非 `Development` 环境不会加载 user-secrets，必须通过环境变量或密钥管理注入真实配置。
+
+### 开发环境验证码邮件（不发送真实邮件）
+
+当服务端验证码接口返回 202 但本机没有可用的 SMTP 时，可在 `Development` 环境启动 `Planna.Worker`：
+
+- 不设置任何 `SMTP_*` 环境变量时，Worker 使用仅限 Development 的调试发信模式：验证码会写入 Worker 日志，并追加到本地文件，默认路径为系统临时目录下的 `planna-dev-mail.log`（Windows 通常为 `%TEMP%\planna-dev-mail.log`），可用 `PLANNA_DEV_MAIL_FILE` 指定其他路径。
+- Worker 仍需 `PLANNADB_CONNECTION` 与 `AUTH_OUTBOX_KEY`，且 `DOTNET_ENVIRONMENT=Development`（或 `ASPNETCORE_ENVIRONMENT=Development`）。
+- 非 `Development` 环境仍强制要求完整的 `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASSWORD`、`SMTP_FROM`，配置不完整时 Worker 会拒绝启动；该调试模式不会在 Production 生效。
 
 ## 8. 相关官方入口
 

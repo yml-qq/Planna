@@ -70,12 +70,12 @@ internal static class HttpTaskWriteSmoke
 
         // Happy update, replay and idempotency mismatch.
         var key1 = Guid.NewGuid();
-        var happyBody = "{\"expected_version\":5,\"patch\":{\"title\":\"Renamed\",\"priority\":2}}";
+        var happyBody = "{\"expected_version\":5,\"patch\":{\"title\":\"Renamed\",\"priority\":4}}";
         var updated = await Patch(client, token, t1, key1, happyBody);
         Check(updated, HttpStatusCode.OK);
         var updatedView = await updated.Content.ReadFromJsonAsync<TaskReadView>()
             ?? throw new InvalidOperationException("Updated task missing.");
-        if (updatedView.Version != 6 || updatedView.Title != "Renamed" || updatedView.Priority != 2 ||
+        if (updatedView.Version != 6 || updatedView.Title != "Renamed" || updatedView.Priority != 4 ||
             updatedView.DueAt is null || updatedView.Description != "" || updatedView.Status != "todo")
             throw new InvalidOperationException("Updated task projection mismatch.");
         var replay = await Patch(client, token, t1, key1, happyBody);
@@ -110,7 +110,7 @@ internal static class HttpTaskWriteSmoke
         foreach (var invalid in new[]
         {
             "{\"expected_version\":9,\"patch\":{\"title\":\"   \"}}",
-            "{\"expected_version\":9,\"patch\":{\"priority\":4}}",
+            "{\"expected_version\":9,\"patch\":{\"priority\":5}}",
             "{\"expected_version\":9,\"patch\":{\"estimate_minutes\":0}}"
         })
             await AssertCode(await Patch(client, token, t1, Guid.NewGuid(), invalid),

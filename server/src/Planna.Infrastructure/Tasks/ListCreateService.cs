@@ -12,10 +12,14 @@ public sealed class ListCreateService(TaskWriteContext db, TimeProvider clock) :
     public async Task<CreateTaskListResult> ExecuteAsync(Guid ownerId, Guid mutationId,
         CreateTaskListRequest request, CancellationToken ct)
     {
-        var name = request.Name?.Trim() ?? "";
-        if (ownerId == Guid.Empty || mutationId == Guid.Empty || request.Id == Guid.Empty ||
-            name.Length is < 1 or > 120)
+        if (ownerId == Guid.Empty || mutationId == Guid.Empty || request.Id == Guid.Empty)
             return new(CreateTaskListStatus.Invalid, Code: "INVALID_LIST");
+        if (!ListRules.TryNormalize(request.Name, request.Description, request.Color, request.Layout,
+                out var name, out var description, out var color, out var layout))
+            return new(CreateTaskListStatus.Invalid, Code: "INVALID_LIST");
+        if (!ListRules.TryNormalizeIcon(request.Icon, out var icon))
+            return new(CreateTaskListStatus.Invalid, Code: "INVALID_LIST");
+
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             "POST /lists\n" + JsonSerializer.Serialize(request))));
 
@@ -34,6 +38,14 @@ public sealed class ListCreateService(TaskWriteContext db, TimeProvider clock) :
         var exists = await db.Lists.AsNoTracking().AnyAsync(x => x.Id == request.Id, ct);
         if (exists) return new(CreateTaskListStatus.Conflict, Code: "LIST_ID_CONFLICT");
 
+        if (request.ParentId is { } parentId)
+        {
+            var parent = await db.Lists.AsNoTracking().SingleOrDefaultAsync(
+                x => x.Id == parentId && x.OwnerId == ownerId && x.DeletedAt == null, ct);
+            if (parent is null || parent.Kind != "custom" || parent.ParentId is not null)
+                return new(CreateTaskListStatus.Invalid, Code: "INVALID_LIST_PARENT");
+        }
+
         var now = clock.GetUtcNow();
         db.Lists.Add(new TaskListRow
         {
@@ -41,13 +53,19 @@ public sealed class ListCreateService(TaskWriteContext db, TimeProvider clock) :
             OwnerId = ownerId,
             Name = name,
             Kind = "custom",
+            Description = description,
+            Color = color,
+            Icon = icon,
+            ParentId = request.ParentId,
+            Layout = layout,
+            SortOrder = request.SortOrder ?? 0,
             Version = 1
         });
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE owner_sync_clocks SET revision=revision+1 WHERE owner_id={ownerId}", ct);
         var revision = await db.Database.SqlQuery<long>(
             $"SELECT revision AS \"Value\" FROM owner_sync_clocks WHERE owner_id={ownerId}").SingleAsync(ct);
-        var view = new TaskListView(request.Id, name, "custom", 1);
+        var view = new TaskListView(request.Id, name, "custom", 1, description, color, request.ParentId, layout, request.SortOrder ?? 0, icon);
         db.Changes.Add(new SyncChangeRow
         {
             OwnerId = ownerId,

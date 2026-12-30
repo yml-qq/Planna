@@ -15,9 +15,11 @@
 
 | 方法 | 路径 | 作用 | 版本 |
 |---|---|---|---|
-| POST | `/auth/register` | 注册 | V1.0 |
-| POST | `/auth/login` | 登录 | V1.0 |
-| POST | `/auth/login/challenges` | 持久化排队登录邮箱验证码 | V1.0 |
+| POST | `/auth/register/challenges` | 持久化排队注册邮箱验证码 | V1.0 |
+| POST | `/auth/register` | 邮箱密码注册（成功后不返回 token） | V1.0 |
+| POST | `/auth/login` | 邮箱 + 密码登录 | V1.0 |
+| POST | `/auth/login/code/challenges` | 持久化排队旧账号验证码登录 | V1.0 |
+| POST | `/auth/login/code` | 旧账号验证码登录（不自动建号） | V1.0 |
 | POST | `/auth/refresh` | 轮换刷新 token | V1.0 |
 | POST | `/auth/step-up` | 敏感操作的近期身份复核 | V1.0 |
 | POST | `/auth/step-up/challenges` | 向当前账号发送敏感操作验证码 | V1.0 |
@@ -61,9 +63,7 @@
 
 `SPEC-01` 已定义任务拆解、导出和账号删除的 V1.0 契约，详见 `28-SPEC-01.md`、`../spec/openapi.yaml` 及对应 JSON Schema；这些仍是设计契约，未部署。
 
-`AUTH-01` 将邮箱验证码申请定义为 `POST /auth/login/challenges`，已验证验证码的首次登录自动建立个人账号和 Inbox；重复申请使用 `Idempotency-Key`，同邮箱同键在 24 小时保留窗口内不重复排队。`POST /auth/refresh` 单次轮换，旧令牌再次提交会撤销对应设备会话。`AUTH-02` 将验证码及加密邮件队列原子提交；`202` 表示已排队，不保证已投递。独立 Worker 使用 SMTP STARTTLS 异步发送和有限重试；客户端按邮件到达情况输入验证码，未收到可在限流范围内使用新的幂等键重新申请。`AUTH-04` 要求申请携带非空 `X-Device-Id` UUID，按 15 分钟窗口限制每邮箱 3 次、每设备 5 次、每源 IP 20 次；同邮箱同幂等键重试不增加计数。`429 RATE_LIMITED` 携带秒数形式的 `Retry-After`，客户端应等待，不应换设备 ID 绕过限制。注册页面可复用验证码登录流程，独立 `/auth/register` 尚未实现。
-
-`AUTH-05` 要求 `POST /auth/login` 同样携带非空 `X-Device-Id` UUID。合法格式但验证失败的请求按 15 分钟窗口跨邮箱累计：每设备 10 次、每源 IP 40 次；达到阈值后返回 `429 RATE_LIMITED` 和秒数形式的 `Retry-After`，即使本次验证码正确也需等待。未触发来源限额的失败仍返回统一的 `401 INVALID_CODE`，成功登录不计入失败次数。每条挑战自身的五次错误码上限继续生效。
+`AUTH-07` 实现邮箱密码账号体系：`POST /auth/register/challenges` 排队 purpose=register 的加密验证码；`POST /auth/register` 校验昵称、邮箱、12–128 位密码与验证码，使用 Argon2id 哈希，幂等创建账号与 Inbox，且不返回 token；`POST /auth/login` 改为邮箱 + 密码登录，失败按邮箱 5 次、设备 10 次、IP 40 次/15 分钟限流。Access Token 12 小时，Refresh Token 滑动 30 天，单次轮换与重放撤销语义保持不变。旧验证码登录迁至 `POST /auth/login/code/challenges` 与 `POST /auth/login/code`，仅允许已有活跃账号且不再自动建号。挑战申请仍按每邮箱 3 次、每设备 5 次、每 IP 20 次/15 分钟限流，`429` 携带 `Retry-After`。详见 `173-AUTH-07.md`。
 
 `AUTH-06` 实现 `GET /auth/devices`、`POST /auth/devices/{id}/revoke` 与 `POST /auth/logout`。列表只返回 JWT `sub` 对应的活跃会话，按 `created_at,id` 降序游标分页，默认 50、最多 200，包含 `version` 和 `is_current`；无效游标返回 `400`。撤销和退出必须带稳定 UUID `Idempotency-Key` 与强格式 `If-Match: "<version>"`，版本来自列表。跨 owner 的目标返回 `404`；旧版本或不同键重复撤销返回 `409`；相同键重复撤销指定设备返回 `204`。当前设备退出后其 JWT 立即失效，因此同一 JWT 重试退出返回 `401`；客户端应将 `204` 或随后 `401` 都视为本地退出完成，并清除本机凭据。服务端不接受请求体 `user_id`。详见 `36-AUTH-06.md`。
 
@@ -73,13 +73,13 @@
 
 `TASK-COMPLETE-01` 实现 `POST /tasks/{id}/complete` 与 `POST /tasks/{id}/reopen`。两者必须带 UUID `Idempotency-Key`，body 为 `{expected_version}`（complete 另有可空 `occurrence_id` 与 `completed_at`）。普通任务 complete 由 `todo/in_progress` 变为 `done`；`completed_at` 缺失取服务器时间，早于创建时间或晚于当前时间会被受信时间修正（钳制）。已完成任务再次 complete 返回 `409 ALREADY_COMPLETED`，归档任务返回 `422 INVALID_TASK_STATE`；循环任务必须按 TIME-01 的 occurrence 语义完成，本切片返回 `422 RECURRING_TASK_REQUIRES_OCCURRENCE`，普通任务携带 `occurrence_id` 返回 `422 INVALID_OCCURRENCE`。reopen 由 `done` 回到 `todo` 并清空 `completed_at`，未完成任务返回 `409 NOT_COMPLETED`。两者均版本化（`409 VERSION_CONFLICT`）且同键重放原响应。详见 `39-TASK-COMPLETE-01.md`。
 
-`TASK-LIST-01` 实现 `GET/POST /lists` 与 `GET/PATCH/DELETE /lists/{id}`。列表只返回 JWT `sub` 对应的未软删清单（含 inbox 与归档清单），响应为 `items` 数组（`id/name/kind/version`）。`POST` 必须带 UUID `Idempotency-Key`，body 为 `{id, name}`，服务端固定 `kind=custom`（inbox 只由注册流程建立），重名允许；同键重放原 `201`，换键复用或 ID 冲突返回 `409`。`PATCH` 只允许 `{expected_version, patch:{name}}` 重命名（含归档清单），版本不符返回 `409 VERSION_CONFLICT`。`DELETE` 必须带 `Idempotency-Key` 与 `If-Match: "vN"`，软删写 tombstone；清单内仍有未软删任务时返回 `409 LIST_NOT_EMPTY`，inbox 返回 `422 LIST_INBOX_PROTECTED`，相同键重试返回 `204`。所有清单写入按 owner 时钟行锁串行化并写 `sync_changes(entity_type='list')`。详见 `40-TASK-LIST-01.md`。
+`TASK-LIST-01` 实现 `GET/POST /lists` 与 `GET/PATCH/DELETE /lists/{id}`。列表只返回 JWT `sub` 对应的未软删清单（含 inbox 与归档清单），响应为 `items` 数组（`id/name/kind/version/description/color/parent_id/layout/sort_order`）。`POST` 必须带 UUID `Idempotency-Key`，body 为 `{id, name, description?, color?, parent_id?, layout?, sort_order?}`；服务端固定 `kind=custom`（inbox 只由注册流程建立），`color` 为可选 `#RRGGBB`，`layout` 为 `list/table/card/calendar`，`parent_id` 只能指向同一 owner 的顶层自定义清单（一层父子关系）。重名允许；同键重放原 `201`，换键复用或 ID 冲突返回 `409`，非法字段/父级返回 `422 INVALID_LIST`/`INVALID_LIST_PARENT`。`PATCH` 只允许 `{expected_version, patch:{name}}` 重命名（含归档清单），版本不符返回 `409 VERSION_CONFLICT`。`DELETE` 必须带 `Idempotency-Key` 与 `If-Match: "vN"`，软删写 tombstone；清单内仍有未软删任务时返回 `409 LIST_NOT_EMPTY`，inbox 返回 `422 LIST_INBOX_PROTECTED`，相同键重试返回 `204`。所有清单写入按 owner 时钟行锁串行化并写 `sync_changes(entity_type='list')`。详见 `40-TASK-LIST-01.md`。
 
 `TASK-TAG-01A` 实现 `GET/POST /tags` 与 `GET/PATCH/DELETE /tags/{id}`（原机器契约缺失，按 docs/02 F02 的 name/color 定义补齐）。`GET /tags` 只返回 JWT `sub` 的未软删标签，按名称排序。`POST` 带 UUID `Idempotency-Key` 与 `{id, name, color?}`；名称在 owner 内大小写不敏感唯一，软删后可重建同名；同键重放原 `201`，ID/名称冲突 `409 TAG_ID_CONFLICT/TAG_NAME_CONFLICT`，非法 `422 INVALID_TAG`。`PATCH` 为 `{expected_version, patch:{name?, color?}}`，至少一项，`null` 清空 color，版本不符 `409 VERSION_CONFLICT`。`DELETE` 需 `Idempotency-Key` 与 `If-Match: "vN"`，软删写 `sync_changes(entity_type='tag')` tombstone；任务标签关联的清理由客户端按 tombstone 处理。任务打标签与按标签过滤留待 `TASK-TAG-01B`。详见 `41-TAG-01A.md`。
 
 `TASK-TAG-01B` 实现任务标签关联：`PUT /tasks/{id}/tags` 以 `{expected_version, tag_ids}` 整份替换（最多 20 个唯一标签、空数组清空），标签必须属于 owner 且未软删；版本冲突 `409 VERSION_CONFLICT`、非法集合 `422 INVALID_TAG_SET`，任务版本 +1 并写含 `tag_ids` 的 `sync_changes`，同键重放原响应。`GET /tasks/{id}/tags` 返回任务标签；`GET /tasks?tag_id=` 在游标分页上追加标签过滤，非法/跨 owner/已软删标签分别返回 `400 INVALID_TAG_ID`/`404 TAG_NOT_FOUND`。详见 `42-TAG-01B.md`。
 
-`TASK-STEP-01` 实现任务步骤：`GET /tasks/{id}/steps` 返回未软删步骤（按 `position,id`），`POST /tasks/{id}/steps` 带 `Idempotency-Key` 与 `{id, title, position?, estimate_minutes?}`，`PATCH /steps/{id}` 以 `{expected_version, patch}` 更新标题/完成态/位置/估算（`null` 清空估算），`DELETE /steps/{id}` 带 `If-Match: "vN"` 软删并写 `sync_changes(entity_type='step')` tombstone。步骤写入独立推进 revision 与版本，不改变所属任务版本；跨 owner 或已软删任务/步骤一律 `404`。详见 `43-STEP-01.md`。
+`TASK-STEP-01` 实现任务步骤：`GET /tasks/{id}/steps` 返回未软删步骤（按 `position,id`），`POST /tasks/{id}/steps` 带 `Idempotency-Key` 与 `{id, title, position?, estimate_minutes?}`，`PATCH /steps/{id}` 以 `{expected_version, patch}` 更新标题/完成态/位置/估算（`null` 清空估算），`DELETE /steps/{id}` 带 `If-Match: "vN"` 软删并写 `sync_changes(entity_type='step')` tombstone。步骤写入独立推进 revision 与版本，不改变所属任务版本；跨 owner 或已软删任务/步骤一律 `404`。`StepView` 包含 `task_id`，同步变更 payload 同样携带该字段，桌面端可离线新增、完成和删除步骤。详见 `43-STEP-01.md`。
 
 `SYNC-PULL-01` 实现 `GET /sync/pull`：按 owner 已提交 revision 与 `change_index` 升序返回 `changes/next_cursor/has_more/server_time`；游标不透明且不基于 `updated_at`，默认 100、最大 200，非法参数 `400`。请求游标早于 `min_available_revision` 时返回 `410 CURSOR_EXPIRED`，客户端应走安全 bootstrap。拉取只返回当前 owner 的变更且不写任何状态。详见 `44-SYNC-PULL-01.md`。`sync/push` 与 `sync/bootstrap` 留待 `SYNC-PUSH-01` 与 `SYNC-BOOTSTRAP-01`。
 
@@ -95,7 +95,7 @@
 
 `TIME-01C` 支持 `kind="after_completion"` 规则（`interval_days` 1..3650、`rrule` 必须为空；与 rrule 混用 `422`）：任务按任务完成（不接受 occurrence_id），完成时在同一事务内生成下一次 occurrence（本地日期 = 完成时刻规则时区本地日期 + N 天，时刻取 `dtstart_local`，DST 不存在时刻跳过）。同键重放不重复生成，任务再次完成返回 `409 ALREADY_COMPLETED`。`legal_workday` 与 occurrence 撤销/编辑范围留待 `TIME-01D`。详见 `49-TIME-01C.md`。
 
-`AI-01` 实现 `POST /ai/parse`：`{input, context{time_zone, now}, allowed_scopes?}` → `{intent, drafts, assumptions, unresolved_fields}` 草稿，不执行任何写入。按 docs/09「先规则解析」实现确定性 Provider（`IAiParseProvider`），支持 `今天/明天/后天`、`下周X`、`YYYY-MM-DD` 与常用时间短语；缺少 context/超长输入 `400`、非法时区 `400`、scope 不含 `task_drafts` `403 AI_SCOPE_DENIED`、Provider 关闭 `503 AI_UNAVAILABLE`。提示注入文本仅作为标题文本。真实 LLM Provider、预算与拆解/计划端点留待 `AI-01B`..`AI-04`。详见 `50-AI-01.md`。
+`AI-01` 实现 `POST /ai/parse`：`{input, context{time_zone, now}, allowed_scopes}` → `{intent, drafts, assumptions, unresolved_fields}` 草稿，不执行任何写入。按 docs/09「先规则解析」实现确定性 Provider（`IAiParseProvider`），支持 `今天/明天/后天`、`下周X`、`YYYY-MM-DD` 与常用时间短语；缺少 context/超长输入 `400`、非法时区 `400`、scope 缺失、为空或不含 `task_drafts` 返回 `403 AI_SCOPE_DENIED`，Provider 关闭 `503 AI_UNAVAILABLE`。提示注入文本仅作为标题文本。真实 LLM Provider、预算与拆解/计划端点留待 `AI-01B`..`AI-04`。详见 `50-AI-01.md`。
 
 `AI-02` 实现拆解草案生命周期：`POST /ai/tasks/{id}/breakdowns` 生成并持久化 1..20 步草案（不写业务步骤），`PUT /ai/breakdowns/{id}` 整份替换步骤并轮换 `snapshot_hash`/确认 token，`POST /ai/breakdowns/{id}/apply` 校验 owner/状态/过期/快照/token/任务版本后同一事务创建全部步骤、推进 revision、写 `sync_changes` 与 `ai_action_audits`；同键重放返回同一结果，失败不产生部分步骤。详见 `51-AI-02.md`。
 
@@ -183,6 +183,20 @@ cursor 只作为服务端生成的 token，客户端不得自造或按时间戳�
 
 ## 6. AI API
 
+AGT-00.1 契约状态：`/ai/parse|plans|breakdowns|consent` 是现有 .NET 服务端远端规则型 AI API；新桌面 Agent 由本地 Rust + SQLite 执行，保留这些远端路由以兼容旧流程，同一操作不能同时走本地提交和远端 apply。
+
+**AGT-01 Gateway（已实现并登记 OpenAPI）：**
+- `GET /ai/capabilities`：鉴权后返回 provider/model 能力、数据类别、scope、限额和当前用户每日预算用量；不返回密钥或内部端点。
+- `GET /ai/config`：返回安全的模型能力/策略/价格配置；不返回 API key、Authorization 头或内部 base URL。
+- `POST /ai/inference`：服务端鉴权 → 数据类别/scope 精确匹配 → 持久化 `gateway_scopes` 校验 → 原子每日调用/token/费用预算预留 → Provider 调用。`stream=true` 返回 SSE `start/delta/usage/final/error`；非流式返回结构化或文本结果。缺失、空、未知、撤销或不匹配的 `allowed_scopes` 一律 `403 AI_SCOPE_DENIED`，不调用 Provider、不扣预算。
+- `POST /ai/inference/{id}/cancel`：仅 owner 可取消进行中的推理；未知/已完成/其他 owner 返回 `404 INFERENCE_NOT_FOUND`；客户端断线会取消 Provider 流并记录 `disconnected`。
+- `GET /ai/usage`：只返回当前 owner 的脱敏用量记录与每日汇总（request_id、purpose、provider、model、tokens、cost、status、latency），不保存/不返回 prompt、输入、输出或密钥。
+- 数据类别与 scope 一一映射：`user_input → input.current`、`task_projection → tasks.read`、`note_content → notes.content`、`calendar_free_slots → calendar.read`；`goals.read` 用于既有目标拆解路由的外部 Provider 门禁。请求中的 `allowed_scopes` 必须与实际载荷类别精确相等，且全部包含在服务端持久化 `gateway_scopes` 中。
+- `PUT /ai/consent` 在保留旧 `allowed_scopes` 的同时支持 `gateway_scopes`；更新未携带或携带空 `gateway_scopes` 时按默认拒绝清空云传输许可。缺少必需 scope 时仍返回 `403 AI_SCOPE_DENIED`。
+- Provider 通过 `IAiInferenceProvider` 抽象：`openai_compatible`（OpenAI/DeepSeek/Qwen/本地兼容 `/chat/completions`）与 `mock`（仅开发/测试，绝不被真实 Provider 自动回退）。能力、价格、超时、每日调用/token/费用上限由服务端配置；密钥只在服务端配置/Secret 中使用，日志仅记录 request_id、provider、model、状态、token/延迟/错误码。
+- 既有规则型 `/ai/parse|breakdowns|plans` 及目标拆解继续使用本地规则实现；若未来替换为 `UsesExternalModel=true` 的外部 Provider，必须先获得对应持久化 gateway scope（parse：`input.current`；breakdown：`tasks.read` + 可选 `input.current`；plan：`tasks.read`+`calendar.read`；goal preview：`goals.read` + 可选 `input.current`），否则 `403 AI_SCOPE_DENIED`，Provider 不会被调用。
+- Gateway 错误码：`AI_DISABLED(503)`、`AI_SCOPE_DENIED(403)`、`BUDGET_EXCEEDED(429)`、`MODEL_NOT_ALLOWED(422)`、`MODEL_CAPABILITY_UNSUPPORTED(422)`、`CONTEXT_LIMIT_EXCEEDED(422)`、`MODEL_SCHEMA_INVALID(502)`、`PROVIDER_ERROR(502)`、`PROVIDER_UNAVAILABLE(503)`、`MODEL_TIMEOUT(504)`、`INFERENCE_CANCELLED(409)`、`RATE_LIMITED(429)`、`INFERENCE_NOT_FOUND(404)`。
+
 ### POST /ai/parse
 
 ```json
@@ -214,7 +228,7 @@ body `{"snapshot_hash":"...","accepted_operation_ids":[...],"confirmation_token"
 }
 ```
 
-建议错误码：`VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VERSION_CONFLICT`, `IDEMPOTENCY_MISMATCH`, `CURSOR_EXPIRED`, `PLAN_STALE`, `BREAKDOWN_STALE`, `ACCOUNT_DELETED`, `EXPORT_NOT_READY`, `EXPORT_EXPIRED`, `AI_UNAVAILABLE`, `AI_SCOPE_DENIED`, `QUOTA_EXCEEDED`, `RATE_LIMITED`, `INTERNAL_ERROR`。API 错误不返回内部 SQL/密钥/堆栈。
+建议错误码：`VALIDATION_FAILED`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VERSION_CONFLICT`, `IDEMPOTENCY_MISMATCH`, `CURSOR_EXPIRED`, `PLAN_STALE`, `BREAKDOWN_STALE`, `ACCOUNT_DELETED`, `EXPORT_NOT_READY`, `EXPORT_EXPIRED`, `AI_UNAVAILABLE`, `AI_SCOPE_DENIED`, `QUOTA_EXCEEDED`, `RATE_LIMITED`, `INTERNAL_ERROR`, `AI_DISABLED`, `BUDGET_EXCEEDED`, `MODEL_NOT_ALLOWED`, `MODEL_CAPABILITY_UNSUPPORTED`, `CONTEXT_LIMIT_EXCEEDED`, `MODEL_SCHEMA_INVALID`, `PROVIDER_ERROR`, `PROVIDER_UNAVAILABLE`, `MODEL_TIMEOUT`, `INFERENCE_CANCELLED`, `INFERENCE_NOT_FOUND`。API 错误不返回内部 SQL/密钥/堆栈。
 
 ## 8. API 质量门禁
 

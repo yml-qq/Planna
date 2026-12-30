@@ -46,7 +46,7 @@ public sealed class ListUpdateService(TaskWriteContext db, TimeProvider clock) :
             $"UPDATE owner_sync_clocks SET revision=revision+1 WHERE owner_id={ownerId}", ct);
         var revision = await db.Database.SqlQuery<long>(
             $"SELECT revision AS \"Value\" FROM owner_sync_clocks WHERE owner_id={ownerId}").SingleAsync(ct);
-        var view = new TaskListView(listId, name, row.Kind, newVersion);
+        var view = new TaskListView(listId, name, row.Kind, newVersion, row.Description, row.Color, row.ParentId, row.Layout, row.SortOrder, row.Icon);
         db.Changes.Add(new SyncChangeRow
         {
             OwnerId = ownerId,

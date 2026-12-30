@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
+CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
     "MigrationId" character varying(150) NOT NULL,
     "ProductVersion" character varying(32) NOT NULL,
     CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId")
@@ -67,7 +67,7 @@ BEGIN
      title text NOT NULL CHECK(length(btrim(title)) BETWEEN 1 AND 500),
      description text NOT NULL DEFAULT '' CHECK(length(description)<=20000),
      status text NOT NULL DEFAULT 'todo' CHECK(status IN ('todo','in_progress','done','archived')),
-     priority smallint NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 3),
+     priority smallint NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),
      start_at timestamptz,
      due_at timestamptz,
      due_local_date date,

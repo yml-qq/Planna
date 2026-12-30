@@ -24,7 +24,7 @@ public sealed class LoginEmailDispatcher(
             WHERE o.challenge_id=c.id AND o.status IN ('pending','leased')
               AND (c.expires_at<={now} OR c.consumed_at IS NOT NULL OR EXISTS (
                 SELECT 1 FROM auth_login_challenges AS newer
-                WHERE newer.email=c.email AND
+                WHERE newer.email=c.email AND newer.purpose=c.purpose AND
                   (newer.created_at>c.created_at OR
                    (newer.created_at=c.created_at AND newer.id>c.id))))
             """, ct);
@@ -41,7 +41,7 @@ public sealed class LoginEmailDispatcher(
                   AND c.expires_at>{now} AND c.consumed_at IS NULL
                   AND NOT EXISTS (
                     SELECT 1 FROM auth_login_challenges AS newer
-                    WHERE newer.email=c.email AND
+                    WHERE newer.email=c.email AND newer.purpose=c.purpose AND
                       (newer.created_at>c.created_at OR
                        (newer.created_at=c.created_at AND newer.id>c.id)))
                 ORDER BY o.next_attempt_at, o.created_at
@@ -63,9 +63,16 @@ public sealed class LoginEmailDispatcher(
         {
             var code = cipher.Decrypt(job.ChallengeId, challenge.Email,
                 job.Ciphertext!, job.Nonce!, job.Tag!);
+            var nickname = challenge.UserId is { } userId
+                ? await db.Users.AsNoTracking()
+                    .Where(x => x.Id == userId && x.DeletedAt == null)
+                    .Select(x => x.Nickname).FirstOrDefaultAsync(ct)
+                : await db.Users.AsNoTracking()
+                    .Where(x => x.Email.ToLower() == challenge.Email && x.DeletedAt == null)
+                    .Select(x => x.Nickname).FirstOrDefaultAsync(ct);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            await sender.SendAsync(challenge.Email, code, timeout.Token);
+            await sender.SendAsync(challenge.Email, nickname, code, challenge.Purpose, timeout.Token);
             await db.EmailOutbox.Where(x => x.ChallengeId == job.ChallengeId &&
                 x.LeaseToken == leaseToken && x.Status == "leased")
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, "sent")

@@ -2,7 +2,7 @@
 
 ## 1. ADR 式固定技术选型
 
-后端 C# / ASP.NET Core（.NET 10.0），按业务模块组织可维护的模块化单体；简单 CRUD 使用 EF Core，复杂查询使用 Dapper，分别放在命令与查询的数据访问实现中，不混在一个 Repository。桌面 Tauri 2 + Vue 3/TS/Vite/Pinia，继续使用 Tauri Rust commands 访问本地 SQLite 和操作系统；Android 原生 Kotlin + Jetpack Compose + Room；iOS 原生 Swift + SwiftUI + SQLite/GRDB。后台数据库 PostgreSQL；Redis 只做可丢失缓存/限流，S3 兼容对象存储用于附件。
+后端 C# / ASP.NET Core（.NET 10.0），按业务模块组织可维护的模块化单体；简单 CRUD 使用 EF Core，复杂查询使用 Dapper，分别放在命令与查询的数据访问实现中，不混在一个 Repository。桌面 Tauri 2。Vue 3 Composition API、TypeScript、Vite、pnpm、Pinia、Vue Router、VueUse 与 Tailwind CSS 组成界面；shadcn-vue、Inspira UI、Lucide 和 Motion for Vue 按需引入。视觉按 Raycast 风格重建，见 ADR-022。本地 SQLite 和操作系统继续通过 Tauri Rust commands 访问，远程 API 由 Rust 的 Reqwest 调用。Android 原生 Kotlin + Jetpack Compose + Room；iOS 原生 Swift + SwiftUI + SQLite/GRDB。后台数据库 PostgreSQL；Redis 只做可丢失缓存/限流，S3 兼容对象存储用于附件。
 
 ## 2. 高层系统组件
 
@@ -15,9 +15,9 @@ flowchart TB
  API --> TASK[Task/Lists/Goals]
  API --> CAL[Calendar/Recurrence]
  API --> SYNC[Sync/Change Log]
- API --> AI[AI Orchestrator]
+ API --> AI[现有规则型 AI API / 拟扩 .NET Gateway]
  AI --> MODEL[LLM Providers]
- AI --> PLAN[Deterministic Planner]
+ AI --> PLAN[现有服务端规则计划器]
  API --> PG[(PostgreSQL)]
  API --> REDIS[(Redis)]
  WORKER[.NET Worker\nReminder/Jobs] --> PG
@@ -42,6 +42,10 @@ flowchart TB
 - 隐私敏感：本地库加密为增强选项；密钥放 Keychain/Keystore/系统凭据库，不能硬编码。
 
 ## 5. AI 平台架构
+
+### 5.0 AGT-00.1 已确认的桌面 Agent 执行权威
+
+ADR-028～030 约束新增桌面 Agent：Vue → Tauri 受限命令 → 本地 Rust Runtime（Tool Registry、Policy、Context/Memory、Planning、Approval、Action Executor）→ 本地 SQLite 业务库；同一 SQLite 事务写业务实体、现有 outbox、Agent 提案状态、回执和审计，再唤醒现有提醒引擎。.NET AI Gateway 在既有 `Planna.Api/Ai` 模块扩展模型接入、鉴权、限额、费用、流式推理及供应商管理；既有远端规则型 AI API 保留。服务端 PostgreSQL 当前保存明文任务、笔记，不能把现有同步描述为仅存密文。新桌面 Agent 的同一业务操作不能同时经本地执行和远端 AI apply。下图及 §9 场景 B 描述的是既有/历史远端计划入口，不是新桌面 Agent 的写入路径；详见 `docs/ai-agent/AI-AGENT-MASTER-SPEC.md` V2.1。
 
 ```mermaid
 flowchart LR
@@ -81,9 +85,11 @@ flowchart LR
 
 Kotlin/Swift/Tauri → SQLite `tasks+outbox` 事务 → UI 立即显示 → 后台 sync/push → 服务端校验/写 PostgreSQL/生成 changelog → 客户端标记确认 → 第二设备 pull 显示。
 
-### 场景 B：AI 排程
+### 场景 B：既有远端 AI 计划 API（兼容保留）
 
 UI 输入 → ASP.NET Core API → AI 读经授权的 task/calendar 数据 → 排程引擎计算 → 返回 `plan_id/snapshot_hash/operations` → UI 展示 → 用户显式确认 → apply 事务校验所有 expected_version → 持久化并发出 sync events → 所有端同步。
+
+新增桌面 Agent 场景：UI → 本地 Rust 授权查询和受限规划 → 持久提案 → 本机审批 → 本地事务写业务/outbox/回执 → 既有同步推送与提醒 wake。完整日程规划需先补日历事件、时间块、可用时段、依赖及版本契约；首发只交付受限任务排序与可行建议。
 
 ### 场景 C：提醒
 

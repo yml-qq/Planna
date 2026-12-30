@@ -1,3 +1,5 @@
+> 后续变更（AUTH-08 / ADR-024）：Access Token 已收回 Rust 内存，`SessionDto` 不再返回 `access_token`；带认证命令不再接收前端 Token 参数，Refresh Token 按用户存入系统凭据库并在 SQLite 绑定本地账号。当前契约与验证以 `docs/174-AUTH-08.md` 为准。
+
 # 66｜DESK-01G：后台同步调度与服务端登出撤销
 
 状态：代码已实现；本地 `pnpm test`（14 项）、`pnpm build`、`cargo fmt/clippy/check` 通过；[Desktop core 43111436820](https://github.com/yml-qq/Planna/actions/runs/43111436820)（三个作业）与 [Server integration 43111436800](https://github.com/yml-qq/Planna/actions/runs/43111436800) 均 **success**。安装包/签名、真机冒烟与网络恢复触发属 `DESK-01H`。

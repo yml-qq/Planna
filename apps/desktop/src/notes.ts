@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import type { DesktopBridge, Note, NoteAttachment } from './api'
+import type { DesktopBridge, Note, NoteAttachment, NoteFolder } from './api'
 
 export function canPreviewAttachment(contentType: string): boolean {
   return contentType === 'image/png' ||
@@ -66,24 +66,73 @@ export function notesForTask(notes: Note[], taskId: string): Note[] {
   return notes.filter((note) => note.taskId === taskId)
 }
 
+export function folderPath(
+  folders: readonly NoteFolder[],
+  folderId: string | null
+): NoteFolder[] {
+  if (folderId === null) return []
+  const byId = new Map(folders.map((folder) => [folder.id, folder]))
+  const path: NoteFolder[] = []
+  const seen = new Set<string>()
+  let current: NoteFolder | undefined = byId.get(folderId)
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    path.unshift(current)
+    current = current.parentId ? byId.get(current.parentId) : undefined
+  }
+  return path
+}
+
+export function notesInFolder(notes: readonly Note[], folderId: string | null): Note[] {
+  return notes.filter((note) => (note.folderId ?? null) === folderId)
+}
+
+export function filterNotesLocally(
+  notes: readonly Note[],
+  query: string
+): Note[] {
+  const needle = query.trim().toLowerCase()
+  if (needle === '') return [...notes]
+  return notes.filter(
+    (note) =>
+      note.title.toLowerCase().includes(needle) || note.content.toLowerCase().includes(needle)
+  )
+}
+
 export interface NoteStoreOptions {
   baseUrl: () => string
-  token: () => string | null
 }
 
 export interface NoteStore {
   notes: Ref<Note[]>
+  folders: Ref<NoteFolder[]>
+  trash: Ref<Note[]>
   query: Ref<string>
   loading: Ref<boolean>
   error: Ref<string | null>
   refresh: () => Promise<void>
-  create: (title: string, content: string, taskId?: string | null) => Promise<Note | null>
+  refreshFolders: () => Promise<void>
+  refreshAll: () => Promise<void>
+  create: (
+    title: string,
+    content: string,
+    taskId?: string | null,
+    folderId?: string | null
+  ) => Promise<Note | null>
   update: (
     noteId: string,
     expectedVersion: number,
     patch: { title?: string; content?: string }
   ) => Promise<boolean>
   remove: (note: Note) => Promise<boolean>
+  refreshTrash: () => Promise<void>
+  restore: (noteId: string) => Promise<Note | null>
+  purge: (noteId: string) => Promise<boolean>
+  emptyTrash: () => Promise<boolean>
+  createFolder: (name: string, parentId: string | null) => Promise<NoteFolder | null>
+  renameFolder: (id: string, name: string) => Promise<boolean>
+  deleteFolder: (id: string) => Promise<boolean>
+  moveNote: (noteId: string, folderId: string | null) => Promise<boolean>
   attachments: Ref<Record<string, NoteAttachment[]>>
   attachmentError: Ref<string | null>
   loadAttachments: (noteId: string) => Promise<void>
@@ -95,34 +144,68 @@ export interface NoteStore {
 
 function errorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
+  if (message.startsWith('conflict:')) return 'VERSION_CONFLICT'
+  if (message.startsWith('validation:')) return 'INVALID_NOTE'
   const separator = message.indexOf(':')
   return separator >= 0 ? message.slice(separator + 1) : 'NOTE_FAILED'
 }
 
+function validFolderName(name: string): boolean {
+  const length = Array.from(name.trim()).length
+  return length >= 1 && length <= 60
+}
+
 export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions): NoteStore {
   const notes = ref<Note[]>([])
+  const folders = ref<NoteFolder[]>([])
+  const trash = ref<Note[]>([])
   const query = ref('')
   const loading = ref(false)
   const error = ref<string | null>(null)
   const attachments = ref<Record<string, NoteAttachment[]>>({})
   const attachmentError = ref<string | null>(null)
-
-  function tokenOrNull(): string | null {
-    const token = options.token()
-    if (!token) {
-      error.value = 'NOTE_SIGNED_OUT'
-      return null
-    }
-    return token
-  }
+  const newFolderId = (): string => crypto.randomUUID()
 
   async function refresh(): Promise<void> {
-    const token = tokenOrNull()
-    if (!token) return
     loading.value = true
     error.value = null
     try {
-      notes.value = await bridge.noteList(options.baseUrl(), token, { query: query.value })
+      notes.value = await bridge.noteList(options.baseUrl(), { query: query.value })
+    } catch (failure) {
+      error.value = errorCode(failure)
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function refreshFolders(): Promise<void> {
+    try {
+      folders.value = await bridge.listNoteFolders()
+    } catch (failure) {
+      error.value = errorCode(failure)
+    }
+  }
+
+  async function refreshTrash(): Promise<void> {
+    try {
+      trash.value = await bridge.noteTrash()
+    } catch (failure) {
+      error.value = errorCode(failure)
+    }
+  }
+
+  async function refreshAll(): Promise<void> {
+    loading.value = true
+    error.value = null
+    try {
+      const [noteRows, folderRows, trashRows] = await Promise.all([
+        bridge.noteList(options.baseUrl(), { query: query.value }),
+        bridge.listNoteFolders(),
+        bridge.noteTrash()
+      ])
+      notes.value = noteRows
+      folders.value = folderRows
+      trash.value = trashRows
     } catch (failure) {
       error.value = errorCode(failure)
     } finally {
@@ -133,7 +216,8 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
   async function create(
     title: string,
     content: string,
-    taskId: string | null = null
+    taskId: string | null = null,
+    folderId: string | null = null
   ): Promise<Note | null> {
     const trimmedTitle = title.trim()
     if (trimmedTitle.length > 200 || content.length > 20000 ||
@@ -141,17 +225,20 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
       error.value = 'INVALID_NOTE'
       return null
     }
-    const token = tokenOrNull()
-    if (!token) return null
+    if (folderId !== null && !folders.value.some((folder) => folder.id === folderId)) {
+      error.value = 'INVALID_NOTE_FOLDER'
+      return null
+    }
     loading.value = true
     error.value = null
     try {
-      const note = await bridge.noteCreate(options.baseUrl(), token, {
+      const note = await bridge.noteCreate(options.baseUrl(), {
         title: trimmedTitle,
         content,
-        taskId
+        taskId,
+        folderId
       })
-      notes.value = [note, ...notes.value]
+      notes.value = [note, ...notes.value.filter((existing) => existing.id !== note.id)]
       return note
     } catch (failure) {
       error.value = errorCode(failure)
@@ -174,16 +261,16 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
       error.value = 'INVALID_NOTE'
       return false
     }
-    const token = tokenOrNull()
-    if (!token) return false
     loading.value = true
     error.value = null
     try {
-      const updated = await bridge.noteUpdate(options.baseUrl(), token, noteId, expectedVersion, {
-        title,
-        content
-      })
-      notes.value = notes.value.map((note) => (note.id === noteId ? updated : note))
+      const updated = await bridge.noteUpdate(
+        options.baseUrl(),
+        noteId,
+        expectedVersion,
+        { title, content }
+      )
+      notes.value = notes.value.map((candidate) => (candidate.id === noteId ? updated : candidate))
       return true
     } catch (failure) {
       error.value = errorCode(failure)
@@ -194,13 +281,24 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
   }
 
   async function remove(note: Note): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
     loading.value = true
     error.value = null
     try {
-      await bridge.noteDelete(options.baseUrl(), token, note.id, note.version)
+      await bridge.noteDelete(options.baseUrl(), note.id, note.version)
       notes.value = notes.value.filter((candidate) => candidate.id !== note.id)
+      const trashRows = await bridge.noteTrash().catch(() => null)
+      if (trashRows) {
+        trash.value = trashRows
+      } else {
+        trash.value = [
+          {
+            ...note,
+            version: note.version + 1,
+            deletedAt: new Date().toISOString()
+          },
+          ...trash.value.filter((candidate) => candidate.id !== note.id)
+        ]
+      }
       return true
     } catch (failure) {
       error.value = errorCode(failure)
@@ -210,12 +308,145 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
     }
   }
 
+  async function restore(noteId: string): Promise<Note | null> {
+    error.value = null
+    try {
+      const restored = await bridge.noteRestore(noteId)
+      trash.value = trash.value.filter((candidate) => candidate.id !== noteId)
+      notes.value = [restored, ...notes.value.filter((candidate) => candidate.id !== noteId)]
+      return restored
+    } catch (failure) {
+      error.value = errorCode(failure)
+      return null
+    }
+  }
+
+  async function purge(noteId: string): Promise<boolean> {
+    const target = trash.value.find((candidate) => candidate.id === noteId)
+    if (!target) {
+      error.value = 'NOTE_NOT_FOUND'
+      return false
+    }
+    error.value = null
+    try {
+      await bridge.notePurge(noteId, target.version)
+      trash.value = trash.value.filter((candidate) => candidate.id !== noteId)
+      return true
+    } catch (failure) {
+      error.value = errorCode(failure)
+      return false
+    }
+  }
+
+  async function emptyTrash(): Promise<boolean> {
+    error.value = null
+    try {
+      await bridge.noteEmptyTrash()
+      trash.value = []
+      return true
+    } catch (failure) {
+      error.value = errorCode(failure)
+      return false
+    }
+  }
+
+  async function createFolder(name: string, parentId: string | null): Promise<NoteFolder | null> {
+    const trimmed = name.trim()
+    if (!validFolderName(trimmed)) {
+      error.value = 'INVALID_NOTE_FOLDER'
+      return null
+    }
+    if (parentId !== null && !folders.value.some((folder) => folder.id === parentId)) {
+      error.value = 'INVALID_NOTE_FOLDER'
+      return null
+    }
+    error.value = null
+    try {
+      const folder = await bridge.createNoteFolder({
+        id: newFolderId(),
+        name: trimmed,
+        parentId
+      })
+      folders.value = [...folders.value.filter((entry) => entry.id !== folder.id), folder]
+      return folder
+    } catch (failure) {
+      error.value = errorCode(failure)
+      return null
+    }
+  }
+
+  async function renameFolder(id: string, name: string): Promise<boolean> {
+    const trimmed = name.trim()
+    if (!validFolderName(trimmed)) {
+      error.value = 'INVALID_NOTE_FOLDER'
+      return false
+    }
+    error.value = null
+    try {
+      const updated = await bridge.renameNoteFolder(id, trimmed)
+      folders.value = folders.value.map((folder) => (folder.id === id ? updated : folder))
+      return true
+    } catch (failure) {
+      error.value = errorCode(failure)
+      return false
+    }
+  }
+
+  async function deleteFolder(id: string): Promise<boolean> {
+    const folder = folders.value.find((candidate) => candidate.id === id)
+    if (!folder) {
+      error.value = 'NOTE_FOLDER_NOT_FOUND'
+      return false
+    }
+    error.value = null
+    try {
+      await bridge.deleteNoteFolder(id)
+      const parentId = folder.parentId
+      folders.value = folders.value
+        .filter((candidate) => candidate.id !== id)
+        .map((candidate) =>
+          candidate.parentId === id ? { ...candidate, parentId } : candidate
+        )
+      notes.value = notes.value.map((note) =>
+        note.folderId === id ? { ...note, folderId: parentId } : note
+      )
+      trash.value = trash.value.map((note) =>
+        note.folderId === id ? { ...note, folderId: parentId } : note
+      )
+      return true
+    } catch (failure) {
+      error.value = errorCode(failure)
+      return false
+    }
+  }
+
+  async function moveNote(noteId: string, folderId: string | null): Promise<boolean> {
+    if (folderId !== null && !folders.value.some((folder) => folder.id === folderId)) {
+      error.value = 'NOTE_FOLDER_NOT_FOUND'
+      return false
+    }
+    error.value = null
+    const before = notes.value.map((note) => note.folderId)
+    notes.value = notes.value.map((note) =>
+      note.id === noteId ? { ...note, folderId } : note
+    )
+    try {
+      await bridge.moveNoteToFolder(noteId, folderId)
+      return true
+    } catch (failure) {
+      notes.value = notes.value.map((note, index) => ({
+        ...note,
+        folderId: before[index] ?? null
+      }))
+      error.value = errorCode(failure)
+      return false
+    }
+  }
+
   async function loadAttachments(noteId: string): Promise<void> {
-    const token = tokenOrNull()
-    if (!token) return
     attachmentError.value = null
     try {
-      const items = await bridge.noteAttachmentList(options.baseUrl(), token, noteId)
+      const items = await bridge.noteAttachmentList(options.baseUrl(), noteId)
       attachments.value = { ...attachments.value, [noteId]: items }
     } catch (failure) {
       attachmentError.value = errorCode(failure)
@@ -232,11 +463,13 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
   }
 
   async function uploadAttachment(noteId: string, path: string): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
     attachmentError.value = null
     try {
-      const created = await bridge.noteAttachmentUpload(options.baseUrl(), token, noteId, path)
+      const created = await bridge.noteAttachmentUpload(
+        options.baseUrl(),
+        noteId,
+        path
+      )
       attachments.value = {
         ...attachments.value,
         [noteId]: [...(attachments.value[noteId] ?? []), created]
@@ -249,11 +482,13 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
   }
 
   async function downloadAttachment(noteId: string, attachmentId: string): Promise<string | null> {
-    const token = tokenOrNull()
-    if (!token) return null
     attachmentError.value = null
     try {
-      return await bridge.noteAttachmentDownload(options.baseUrl(), token, noteId, attachmentId)
+      return await bridge.noteAttachmentDownload(
+        options.baseUrl(),
+        noteId,
+        attachmentId
+      )
     } catch (failure) {
       attachmentError.value = errorCode(failure)
       return null
@@ -261,11 +496,9 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
   }
 
   async function deleteAttachment(noteId: string, attachmentId: string): Promise<boolean> {
-    const token = tokenOrNull()
-    if (!token) return false
     attachmentError.value = null
     try {
-      await bridge.noteAttachmentDelete(options.baseUrl(), token, noteId, attachmentId)
+      await bridge.noteAttachmentDelete(options.baseUrl(), noteId, attachmentId)
       attachments.value = {
         ...attachments.value,
         [noteId]: (attachments.value[noteId] ?? []).filter((item) => item.id !== attachmentId)
@@ -279,13 +512,25 @@ export function createNoteStore(bridge: DesktopBridge, options: NoteStoreOptions
 
   return {
     notes,
+    folders,
+    trash,
     query,
     loading,
     error,
     refresh,
+    refreshFolders,
+    refreshTrash,
+    refreshAll,
     create,
     update,
     remove,
+    restore,
+    purge,
+    emptyTrash,
+    createFolder,
+    renameFolder,
+    deleteFolder,
+    moveNote,
     attachments,
     attachmentError,
     loadAttachments,

@@ -5,6 +5,7 @@ namespace Planna.Application.Tasks;
 
 public sealed record StepView(
     [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("task_id")] Guid TaskId,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("is_done")] bool IsDone,
     [property: JsonPropertyName("position")] decimal Position,

@@ -125,6 +125,21 @@ if (!string.Equals(builder.Configuration["AI_PROVIDER"], "none", StringCompariso
 builder.Services.AddScoped<IAccountExportService>(sp =>
     new AccountExportService(connection, sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<IAiConsent, AiConsentService>();
+var aiGatewayOptions = AiGatewayOptions.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(aiGatewayOptions);
+builder.Services.AddSingleton<AiGatewayActiveRegistry>();
+builder.Services.AddSingleton(sp =>
+    new AiGatewayUsageStore(connection, sp.GetRequiredService<TimeProvider>()));
+if (aiGatewayOptions.Provider == "mock")
+{
+    builder.Services.AddSingleton<IAiInferenceProvider, MockInferenceProvider>();
+}
+else if (aiGatewayOptions.Provider == "openai_compatible")
+{
+    builder.Services.AddSingleton<IAiInferenceProvider>(_ =>
+        new OpenAiCompatibleInferenceProvider(aiGatewayOptions));
+}
+builder.Services.AddScoped<IAiGatewayService, AiGatewayService>();
 builder.Services.AddScoped<IHabitCreate, HabitService>();
 builder.Services.AddScoped<IHabitUpdate, HabitService>();
 builder.Services.AddScoped<IHabitDelete, HabitService>();
@@ -146,9 +161,11 @@ builder.Services.AddScoped<IAccountDeletionService>(sp => new AccountDeletionSer
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IAccessTokenIssuer>(sp => new AccessTokenIssuer(
     issuer, audience, signingKey, sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
 builder.Services.AddScoped<IAuthService>(sp => new AuthService(
     sp.GetRequiredService<AuthContext>(), sp.GetRequiredService<LoginCodeCipher>(),
-    sp.GetRequiredService<IAccessTokenIssuer>(), sp.GetRequiredService<TimeProvider>(), codePepper));
+    sp.GetRequiredService<IAccessTokenIssuer>(), sp.GetRequiredService<IPasswordHasher>(),
+    sp.GetRequiredService<TimeProvider>(), codePepper));
 builder.Services.AddScoped<IStepUpService>(sp => new StepUpService(
     sp.GetRequiredService<AuthContext>(), sp.GetRequiredService<LoginCodeCipher>(),
     sp.GetRequiredService<TimeProvider>(), codePepper));

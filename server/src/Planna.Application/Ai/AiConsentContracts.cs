@@ -12,11 +12,13 @@ public static class AiConsentScopes
 
 public sealed record AiConsentView(
     [property: JsonPropertyName("allowed_scopes")] IReadOnlyList<string> AllowedScopes,
-    [property: JsonPropertyName("updated_at")] DateTimeOffset? UpdatedAt);
+    [property: JsonPropertyName("updated_at")] DateTimeOffset? UpdatedAt,
+    [property: JsonPropertyName("gateway_scopes")] IReadOnlyList<string> GatewayScopes);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateAiConsentRequest(
-    [property: JsonPropertyName("allowed_scopes")] IReadOnlyList<string>? AllowedScopes);
+    [property: JsonPropertyName("allowed_scopes")] IReadOnlyList<string>? AllowedScopes,
+    [property: JsonPropertyName("gateway_scopes")] IReadOnlyList<string>? GatewayScopes);
 
 public enum AiConsentStatus { Ok, Updated, Invalid, Replayed, Conflict, AccountDeleted }
 

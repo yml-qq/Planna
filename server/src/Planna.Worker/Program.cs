@@ -13,16 +13,35 @@ var connection = configuration["PLANNADB_CONNECTION"]
     ?? throw new InvalidOperationException("PLANNADB_CONNECTION is required.");
 var outboxKey = configuration["AUTH_OUTBOX_KEY"]
     ?? throw new InvalidOperationException("AUTH_OUTBOX_KEY is required.");
-var smtpHost = configuration["SMTP_HOST"]
-    ?? throw new InvalidOperationException("SMTP_HOST is required.");
-var smtpUser = configuration["SMTP_USER"]
-    ?? throw new InvalidOperationException("SMTP_USER is required.");
-var smtpPassword = configuration["SMTP_PASSWORD"]
-    ?? throw new InvalidOperationException("SMTP_PASSWORD is required.");
-var smtpFrom = configuration["SMTP_FROM"]
-    ?? throw new InvalidOperationException("SMTP_FROM is required.");
-if (!int.TryParse(configuration["SMTP_PORT"], out var smtpPort) || smtpPort is < 1 or > 65535)
-    throw new InvalidOperationException("SMTP_PORT must be a valid port.");
+var smtpHost = configuration["SMTP_HOST"];
+var smtpUser = configuration["SMTP_USER"];
+var smtpPassword = configuration["SMTP_PASSWORD"];
+var smtpFrom = configuration["SMTP_FROM"];
+var smtpPortValue = configuration["SMTP_PORT"];
+var smtpConfigured = new[] { smtpHost, smtpUser, smtpPassword, smtpFrom, smtpPortValue }
+    .Any(value => !string.IsNullOrWhiteSpace(value));
+var smtpPort = 0;
+var smtpUseSsl = true;
+if (smtpConfigured)
+{
+    if (string.IsNullOrWhiteSpace(smtpHost))
+        throw new InvalidOperationException("SMTP_HOST is required.");
+    if (string.IsNullOrWhiteSpace(smtpUser))
+        throw new InvalidOperationException("SMTP_USER is required.");
+    if (string.IsNullOrWhiteSpace(smtpPassword))
+        throw new InvalidOperationException("SMTP_PASSWORD is required.");
+    if (string.IsNullOrWhiteSpace(smtpFrom))
+        throw new InvalidOperationException("SMTP_FROM is required.");
+    if (!int.TryParse(smtpPortValue, out smtpPort) || smtpPort is < 1 or > 65535)
+        throw new InvalidOperationException("SMTP_PORT must be a valid port.");
+    if (configuration["SMTP_SSL"] is { } smtpSslValue &&
+        !bool.TryParse(smtpSslValue, out smtpUseSsl))
+        throw new InvalidOperationException("SMTP_SSL must be true or false.");
+}
+else if (!builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException("SMTP_HOST is required.");
+}
 var retentionDays = 30;
 if (configuration["PRIVACY_DELETION_RETENTION_DAYS"] is { } configuredRetention &&
     (!int.TryParse(configuredRetention, out retentionDays) || retentionDays is < 1 or > 3650))
@@ -35,8 +54,20 @@ if (configuration["PRIVACY_CLEANUP_INTERVAL_MINUTES"] is { } configuredInterval 
 builder.Services.AddDbContext<AuthContext>(options => options.UseNpgsql(connection));
 builder.Services.AddSingleton(new LoginCodeCipher(outboxKey));
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddScoped<ILoginCodeSender>(_ => new SmtpLoginCodeSender(
-    smtpHost, smtpPort, smtpUser, smtpPassword, smtpFrom));
+if (smtpConfigured)
+{
+    builder.Services.AddScoped<ILoginCodeSender>(_ => new SmtpLoginCodeSender(
+        smtpHost!, smtpPort, smtpUser!, smtpPassword!, smtpFrom!, smtpUseSsl));
+}
+else
+{
+    var devMailFile = configuration["PLANNA_DEV_MAIL_FILE"];
+    builder.Services.AddScoped<ILoginCodeSender>(sp => new DevLoginCodeSender(
+        sp.GetRequiredService<ILogger<DevLoginCodeSender>>(), devMailFile));
+    Console.WriteLine(
+        "[Planna.Worker] Development email mode enabled; verification codes are written to " +
+        DevLoginCodeSender.ResolveFilePath(devMailFile) + " and the Worker log. No real email is sent.");
+}
 builder.Services.AddScoped<LoginEmailDispatcher>();
 builder.Services.AddScoped<AuthQueueMaintenance>();
 builder.Services.AddScoped<StepUpEmailDispatcher>();

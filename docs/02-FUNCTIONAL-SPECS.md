@@ -4,7 +4,7 @@
 
 ## F01 任务
 
-**字段**：id、owner_id、list_id、title、description、priority(0~3)、status、start_at、due_at、all_day、time_zone、estimate_minutes、position、created_at、updated_at、deleted_at、version。首发 title 必填且长度 1~500；描述最大 20,000；estimate_minutes 1~1440，允许空。
+**字段**：id、owner_id、list_id、title、description、priority(0~4)、status、start_at、due_at、all_day、time_zone、estimate_minutes、position、created_at、updated_at、deleted_at、version。首发 title 必填且长度 1~500；描述最大 20,000；estimate_minutes 1~1440，允许空。
 
 **操作**：create、edit、complete、reopen、duplicate、move、archive、soft-delete、restore。每次更新审计 `updated_at/version`。关闭 AI 时保持一致。删除仅软删并同步 tombstone；回收站保留期由隐私策略定义。
 
@@ -19,7 +19,7 @@
 - 系统默认 `Inbox`，不可删除；其他系统清单为虚拟查询视图，不作为真实 list_id。
 - 自定义清单：name、color、icon、sort_order、archived；名字首尾 trim；同用户可重名但 UI 给提示。
 - 标签：name、color；任务可拥有多个标签；支持批量添加/移除。
-- 智能视图：今天、逾期、未来7天、无日期、已完成、优先级、收藏、最近修改。
+- 智能视图：今天、逾期、最近7天、无日期、已完成、优先级、收藏、最近修改。
 - 排序方式：手动、截止日期、优先级、创建时间；手动排序使用可重排 position key，发生冲突由服务器合并/规范化。
 - 搜索：本地支持文本+标签+日期范围，云端用户专属索引，不索引未获授权的 AI 聊天内容。
 

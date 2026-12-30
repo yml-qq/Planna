@@ -5,7 +5,9 @@ namespace Planna.Infrastructure.Identity;
 
 public sealed record AuthQueueSnapshot(
     int Pending, int Leased, int Failed, long OldestWaitingSeconds,
-    int DeletedChallenges, int DeletedRevokedTokens, int DeletedLoginFailures)
+    int DeletedChallenges, int DeletedRevokedTokens, int DeletedLoginFailures,
+    int DeletedRegistrationResults, int DeletedPasswordResetResults,
+    int DeletedPasswordChangeResults, int DeletedEmailChangeResults)
 {
     public bool BacklogAlert => Pending + Leased >= 100 || OldestWaitingSeconds >= 120;
 }
@@ -46,6 +48,35 @@ public sealed class AuthQueueMaintenance(AuthContext db, TimeProvider clock)
                 ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
             """, ct);
 
+        var deletedRegistrationResults = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM auth_registration_results
+            WHERE request_key IN (
+                SELECT request_key FROM auth_registration_results
+                WHERE created_at < {challengeCutoff}
+                ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
+            """, ct);
+        var deletedPasswordResetResults = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM auth_password_reset_results
+            WHERE request_key IN (
+                SELECT request_key FROM auth_password_reset_results
+                WHERE created_at < {challengeCutoff}
+                ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
+            """, ct);
+        var deletedPasswordChangeResults = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM auth_password_change_results
+            WHERE request_key IN (
+                SELECT request_key FROM auth_password_change_results
+                WHERE created_at < {challengeCutoff}
+                ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
+            """, ct);
+        var deletedEmailChangeResults = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM auth_email_change_results
+            WHERE request_key IN (
+                SELECT request_key FROM auth_email_change_results
+                WHERE created_at < {challengeCutoff}
+                ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
+            """, ct);
+
         var waiting = await db.EmailOutbox.AsNoTracking()
             .Where(x => x.Status == "pending" || x.Status == "leased")
             .GroupBy(_ => 1)
@@ -59,6 +90,8 @@ public sealed class AuthQueueMaintenance(AuthContext db, TimeProvider clock)
         var oldestSeconds = waiting is null ? 0 :
             Math.Max(0, (long)(now - waiting.Oldest).TotalSeconds);
         return new AuthQueueSnapshot(waiting?.Pending ?? 0, waiting?.Leased ?? 0,
-            failed, oldestSeconds, deletedChallenges, deletedTokens, deletedLoginFailures);
+            failed, oldestSeconds, deletedChallenges, deletedTokens, deletedLoginFailures,
+            deletedRegistrationResults, deletedPasswordResetResults, deletedPasswordChangeResults,
+            deletedEmailChangeResults);
     }
 }

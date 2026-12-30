@@ -7,7 +7,7 @@ function createStore(now: () => number, overrides: Record<string, unknown> = {})
   const storage = new Map<string, string>()
   const store = createFocusStore(bridge, {
     baseUrl: () => 'http://127.0.0.1:5080',
-    token: () => 'token',
+    signedIn: () => true,
     read: (key) => storage.get(key) ?? null,
     write: (key, value) => storage.set(key, value),
     now,
@@ -86,7 +86,7 @@ describe('focus store', () => {
     expect(loadSnapshot(stored)?.accumulatedSeconds).toBe(0)
 
     const bridge = new MemoryBridge()
-    const started = await bridge.focusStart('', 'token', 1500)
+    const started = await bridge.focusStart('', 1500)
     const storage = new Map<string, string>([
       [
         'planna.focus',
@@ -102,7 +102,7 @@ describe('focus store', () => {
     ])
     const store = createFocusStore(bridge, {
       baseUrl: () => '',
-      token: () => 'token',
+      signedIn: () => true,
       read: (key) => storage.get(key) ?? null,
       write: (key, value) => storage.set(key, value),
       now: () => clock
@@ -117,11 +117,11 @@ describe('focus store', () => {
   it('falls back to server progress when no snapshot matches', async () => {
     const bridge = new MemoryBridge()
     const clock = 3_000_000
-    const session = await bridge.focusStart('', 'token', 1500)
+    const session = await bridge.focusStart('', 1500)
     const storage = new Map<string, string>()
     const store = createFocusStore(bridge, {
       baseUrl: () => '',
-      token: () => 'token',
+      signedIn: () => true,
       read: (key) => storage.get(key) ?? null,
       write: (key, value) => storage.set(key, value),
       now: () => clock
@@ -138,7 +138,7 @@ describe('focus store', () => {
     expect(store.session.value?.taskId).toBe('task-1')
     expect(await store.complete(2400)).toBe(true)
     expect(store.session.value?.actualSeconds).toBe(2400)
-    expect(await bridge.focusList('', 'token')).toHaveLength(1)
+    expect(await bridge.focusList('')).toHaveLength(1)
   })
 
   it('flags background drift when ticks are far apart', async () => {
@@ -164,10 +164,10 @@ describe('focus store', () => {
 
   it('maps open-session conflicts and requires a token', async () => {
     const bridge = new MemoryBridge()
-    await bridge.focusStart('', 'token', 1500)
+    await bridge.focusStart('', 1500)
     const store = createFocusStore(bridge, {
       baseUrl: () => '',
-      token: () => 'token',
+      signedIn: () => true,
       read: () => null,
       write: () => {},
       now: () => 0
@@ -175,7 +175,7 @@ describe('focus store', () => {
     expect(await store.start(1500)).toBe(false)
     expect(store.error.value).toBe('FOCUS_SESSION_ACTIVE')
 
-    const signedOut = createStore(() => 0, { token: () => null })
+    const signedOut = createStore(() => 0, { signedIn: () => false })
     expect(await signedOut.store.start(1500)).toBe(false)
     expect(signedOut.store.error.value).toBe('FOCUS_SIGNED_OUT')
   })
@@ -189,7 +189,7 @@ describe('focus statistics', () => {
     clock += 600_000
     await store.complete()
     expect(store.restHint.value).toContain('建议休息')
-    const sessions = await bridge.focusList('', 'token')
+    const sessions = await bridge.focusList('')
     const date = sessions[0]!.startedAt.slice(0, 10)
     await store.loadStats(date, date, 'UTC')
     expect(store.stats.value?.completedSessions).toBe(1)
@@ -197,11 +197,11 @@ describe('focus statistics', () => {
     expect(store.stats.value?.days).toEqual([
       { date, completedSessions: 1, actualSeconds: 600 }
     ])
-    expect(await bridge.focusList('', 'token')).toHaveLength(1)
+    expect(await bridge.focusList('')).toHaveLength(1)
   })
 
   it('requires a token before loading statistics', async () => {
-    const { store } = createStore(() => 0, { token: () => null })
+    const { store } = createStore(() => 0, { signedIn: () => false })
     await store.loadStats('2026-11-01', '2026-11-07', 'UTC')
     expect(store.stats.value).toBeNull()
     expect(store.error.value).toBe('FOCUS_SIGNED_OUT')
@@ -292,7 +292,7 @@ describe('focus history', () => {
   })
 
   it('requires a token before loading history', async () => {
-    const { store } = createStore(() => 0, { token: () => null })
+    const { store } = createStore(() => 0, { signedIn: () => false })
     await store.loadRecent()
     expect(store.recent.value).toHaveLength(0)
     expect(store.error.value).toBe('FOCUS_SIGNED_OUT')
@@ -310,7 +310,7 @@ describe('task focus history', () => {
     clock += 30_000
     await store.complete()
 
-    const filtered = await bridge.focusList('', 'token', 20, 'task-1')
+    const filtered = await bridge.focusList('', 20, 'task-1')
     expect(filtered).toHaveLength(1)
     expect(filtered[0]?.taskId).toBe('task-1')
 
@@ -330,7 +330,7 @@ describe('task history pagination', () => {
       clock += 60_000
       await store.complete()
     }
-    const page = await bridge.focusPage('', 'token', { limit: 2, taskId: 'task-1' })
+    const page = await bridge.focusPage('', { limit: 2, taskId: 'task-1' })
     expect(page.items).toHaveLength(2)
     expect(page.nextCursor).toBe('2')
 
@@ -364,7 +364,7 @@ describe('focus report saving', () => {
     const storage = new Map<string, string>()
     const failing = createFocusStore(failingBridge, {
       baseUrl: () => 'http://127.0.0.1:5080',
-      token: () => 'token',
+      signedIn: () => true,
       read: (key) => storage.get(key) ?? null,
       write: (key, value) => storage.set(key, value),
       now: () => 0

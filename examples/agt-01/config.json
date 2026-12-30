@@ -1,0 +1,69 @@
+{
+  "enabled": true,
+  "provider": "mock",
+  "policy_version": "agt-01-v1",
+  "models": [
+    {
+      "id": "mock-model",
+      "capabilities": {
+        "structured_output": true,
+        "tool_calling": false,
+        "streaming": true,
+        "vision": false,
+        "context_window": 8192,
+        "max_output_tokens": 512,
+        "usage_reporting": true
+      },
+      "input_cost_per_million": 0.15,
+      "output_cost_per_million": 0.6,
+      "currency": "USD"
+    }
+  ],
+  "limits": {
+    "max_calls_per_day": 100,
+    "max_tokens_per_day": 200000,
+    "max_cost_per_day": 10,
+    "currency": "USD",
+    "timeout_ms": 15000
+  },
+  "data_categories": [
+    {
+      "id": "user_input",
+      "scope": "input.current",
+      "max_items": 1,
+      "max_chars": 10000
+    },
+    {
+      "id": "task_projection",
+      "scope": "tasks.read",
+      "max_items": 50,
+      "max_chars": 500
+    },
+    {
+      "id": "note_content",
+      "scope": "notes.content",
+      "max_items": 10,
+      "max_chars": 20000
+    },
+    {
+      "id": "calendar_free_slots",
+      "scope": "calendar.read",
+      "max_items": 100,
+      "max_chars": 0
+    }
+  ],
+  "scopes": [
+    "input.current",
+    "tasks.read",
+    "calendar.read",
+    "notes.content",
+    "goals.read"
+  ],
+  "purposes": [
+    "task_capture",
+    "task_breakdown",
+    "note_summary",
+    "plan_preview"
+  ],
+  "retention": "Usage metadata and token/cost counters are retained until account deletion; prompts and model outputs are never stored by the gateway."
+}

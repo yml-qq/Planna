@@ -1,0 +1,61 @@
+[
+  {
+    "event": "start",
+    "data": {
+      "request_id": "018f4400-1234-7000-8000-000000000102",
+      "provider": "mock",
+      "model": "mock-model",
+      "response_format": "text"
+    }
+  },
+  {
+    "event": "delta",
+    "data": {
+      "request_id": "018f4400-1234-7000-8000-000000000102",
+      "seq": 1,
+      "delta": "synthetic "
+    }
+  },
+  {
+    "event": "usage",
+    "data": {
+      "request_id": "018f4400-1234-7000-8000-000000000102",
+      "usage": {
+        "input_tokens": 10,
+        "output_tokens": 3,
+        "total_tokens": 13,
+        "source": "estimated"
+      }
+    }
+  },
+  {
+    "event": "final",
+    "data": {
+      "request_id": "018f4400-1234-7000-8000-000000000102",
+      "status": "completed",
+      "provider": "mock",
+      "model": "mock-model",
+      "response_format": "text",
+      "output": null,
+      "text": "synthetic ",
+      "usage": {
+        "input_tokens": 10,
+        "output_tokens": 3,
+        "total_tokens": 13,
+        "source": "estimated"
+      },
+      "finish_reason": "stop"
+    }
+  },
+  {
+    "event": "error",
+    "data": {
+      "request_id": "018f4400-1234-7000-8000-000000000103",
+      "error": {
+        "code": "MODEL_TIMEOUT",
+        "message": "MODEL_TIMEOUT",
+        "retryable": true
+      }
+    }
+  }
+]

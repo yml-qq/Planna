@@ -45,6 +45,12 @@ public sealed class TaskWriteContext(DbContextOptions<TaskWriteContext> options)
             e.Property(x => x.OwnerId).HasColumnName("owner_id");
             e.Property(x => x.Name).HasColumnName("name");
             e.Property(x => x.Kind).HasColumnName("kind");
+            e.Property(x => x.Description).HasColumnName("description");
+            e.Property(x => x.Color).HasColumnName("color");
+            e.Property(x => x.Icon).HasColumnName("icon");
+            e.Property(x => x.ParentId).HasColumnName("parent_id");
+            e.Property(x => x.Layout).HasColumnName("layout");
+            e.Property(x => x.SortOrder).HasColumnName("sort_order");
             e.Property(x => x.Version).HasColumnName("version");
             e.Property(x => x.ArchivedAt).HasColumnName("archived_at");
             e.Property(x => x.DeletedAt).HasColumnName("deleted_at");
@@ -130,6 +136,12 @@ public sealed class TaskListRow
     public Guid OwnerId { get; set; }
     public string Name { get; set; } = "";
     public string Kind { get; set; } = "custom";
+    public string Description { get; set; } = "";
+    public string? Color { get; set; }
+    public string? Icon { get; set; }
+    public Guid? ParentId { get; set; }
+    public string Layout { get; set; } = "list";
+    public decimal SortOrder { get; set; }
     public long Version { get; set; } = 1;
     public DateTimeOffset? ArchivedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }

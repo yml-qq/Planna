@@ -68,12 +68,6 @@ public static class SecurityPipeline
             }
             catch (Exception ex)
             {
-                context.RequestServices.GetRequiredService<ILoggerFactory>()
-                    .CreateLogger("Planna.Api.Security")
-                    .LogError(ex, "UNHANDLED_REQUEST method={Method} path={Path}",
-                        context.Request.Method, context.Request.Path.Value);
-                if (context.Response.HasStarted) throw;
-                context.Response.Clear();
                 var (status, code) = ex switch
                 {
                     BadHttpRequestException bad => (bad.StatusCode,
@@ -82,6 +76,21 @@ public static class SecurityPipeline
                             : "INVALID_REQUEST"),
                     _ => (StatusCodes.Status500InternalServerError, "INTERNAL_ERROR")
                 };
+                var logger = context.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("Planna.Api.Security");
+                if (ex is BadHttpRequestException)
+                {
+                    // Do not log the exception message/body: malformed request JSON can contain private content.
+                    logger.LogWarning("REJECTED_REQUEST method={Method} path={Path} status={Status} code={Code}",
+                        context.Request.Method, context.Request.Path.Value, status, code);
+                }
+                else
+                {
+                    logger.LogError(ex, "UNHANDLED_REQUEST method={Method} path={Path}",
+                        context.Request.Method, context.Request.Path.Value);
+                }
+                if (context.Response.HasStarted) throw;
+                context.Response.Clear();
                 context.Response.StatusCode = status;
                 context.Response.ContentType = "application/json";
                 await context.Response.WriteAsJsonAsync(new

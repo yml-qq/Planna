@@ -3,7 +3,7 @@ import type { DesktopBridge, WorkdayDay, WorkdayImportItem } from './api'
 
 export interface CalendarStoreOptions {
   baseUrl: () => string
-  token: () => string | null
+  signedIn: () => boolean
   now?: () => Date
 }
 
@@ -95,8 +95,7 @@ export function createCalendarStore(
   const error = ref<string | null>(null)
 
   async function load(): Promise<void> {
-    const token = options.token()
-    if (!token) {
+    if (!options.signedIn()) {
       error.value = 'CALENDAR_SIGNED_OUT'
       return
     }
@@ -104,7 +103,7 @@ export function createCalendarStore(
     error.value = null
     try {
       const range = monthRange(year.value, month.value)
-      days.value = await bridge.workdayDays(options.baseUrl(), token, range.from, range.to)
+      days.value = await bridge.workdayDays(options.baseUrl(), range.from, range.to)
     } catch (failure) {
       error.value = errorCode(failure)
     } finally {
@@ -131,13 +130,11 @@ export function createCalendarStore(
   }
 
   async function toggle(date: string, current: string): Promise<void> {
-    const token = options.token()
-    if (!token) return
+    if (!options.signedIn()) return
     error.value = null
     try {
       await bridge.workdayOverrideSet(
         options.baseUrl(),
-        token,
         date,
         current === 'workday' ? 'holiday' : 'workday'
       )
@@ -148,11 +145,10 @@ export function createCalendarStore(
   }
 
   async function clear(date: string): Promise<void> {
-    const token = options.token()
-    if (!token) return
+    if (!options.signedIn()) return
     error.value = null
     try {
-      await bridge.workdayOverrideClear(options.baseUrl(), token, date)
+      await bridge.workdayOverrideClear(options.baseUrl(), date)
       await load()
     } catch (failure) {
       error.value = errorCode(failure)
@@ -164,14 +160,13 @@ export function createCalendarStore(
   ): Promise<{ imported: number; errors: number } | null> {
     const parsed = parseOverrideLines(text)
     if (parsed.items.length === 0) return { imported: 0, errors: parsed.errors }
-    const token = options.token()
-    if (!token) {
+    if (!options.signedIn()) {
       error.value = 'CALENDAR_SIGNED_OUT'
       return null
     }
     error.value = null
     try {
-      await bridge.workdayImport(options.baseUrl(), token, parsed.items)
+      await bridge.workdayImport(options.baseUrl(), parsed.items)
       await load()
       return { imported: parsed.items.length, errors: parsed.errors }
     } catch (failure) {

@@ -1,0 +1,83 @@
+{
+  "cases": [
+    {
+      "id": "AGT01-01",
+      "scenario": "authenticated structured inference with exact gateway scope and persisted consent",
+      "expected_status": 200,
+      "expected_side_effect": "provider called once; usage row completed"
+    },
+    {
+      "id": "AGT01-02",
+      "scenario": "missing/empty/unknown/revoked/mismatched allowed_scopes or payload category",
+      "expected_status": 403,
+      "expected_code": "AI_SCOPE_DENIED",
+      "expected_side_effect": "provider not called; zero usage rows"
+    },
+    {
+      "id": "AGT01-03",
+      "scenario": "structured JSON output violating response_schema",
+      "expected_status": 502,
+      "expected_code": "MODEL_SCHEMA_INVALID",
+      "expected_side_effect": "status invalid_output; no business write"
+    },
+    {
+      "id": "AGT01-04",
+      "scenario": "provider unavailable (503)",
+      "expected_status": 503,
+      "expected_code": "PROVIDER_UNAVAILABLE",
+      "expected_side_effect": "status failed; safe error only"
+    },
+    {
+      "id": "AGT01-05",
+      "scenario": "provider timeout",
+      "expected_status": 504,
+      "expected_code": "MODEL_TIMEOUT",
+      "expected_side_effect": "status timeout; cost_source unknown; provider cancelled"
+    },
+    {
+      "id": "AGT01-06",
+      "scenario": "SSE stream with start/delta/usage/final and client disconnect",
+      "expected_status": 200,
+      "expected_side_effect": "disconnect finalizes disconnected and aborts provider"
+    },
+    {
+      "id": "AGT01-07",
+      "scenario": "explicit cancel by owner; foreign owner gets 404",
+      "expected_status": 200,
+      "expected_code": "cancellation_requested",
+      "expected_side_effect": "status cancelled; cancellation event emitted"
+    },
+    {
+      "id": "AGT01-08",
+      "scenario": "daily call/token/cost budget exhausted",
+      "expected_status": 429,
+      "expected_code": "BUDGET_EXCEEDED",
+      "expected_side_effect": "reservation rejected atomically; no provider call"
+    },
+    {
+      "id": "AGT01-09",
+      "scenario": "prompt injection in user input or note content",
+      "expected_status": 200,
+      "expected_side_effect": "data stays untrusted user message; no tool/write execution"
+    },
+    {
+      "id": "AGT01-10",
+      "scenario": "secret key and private note content",
+      "expected_status": 200,
+      "expected_side_effect": "never present in logs, config, capabilities, usage or errors"
+    },
+    {
+      "id": "AGT01-11",
+      "scenario": "legacy rule-based /ai/parse, breakdowns, plans, consent remain compatible",
+      "expected_status": 200,
+      "expected_side_effect": "rule providers unchanged"
+    },
+    {
+      "id": "AGT01-12",
+      "scenario": "legacy route switched to external provider without gateway scope consent",
+      "expected_status": 403,
+      "expected_code": "AI_SCOPE_DENIED",
+      "expected_side_effect": "external provider not called"
+    }
+  ]
+}

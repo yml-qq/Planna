@@ -125,6 +125,7 @@ if (await Scalar("SELECT revision FROM owner_sync_clocks WHERE owner_id=$1", own
 Console.WriteLine("PASS: create task, replay, owner isolation, deleted account, concurrent revisions, conflict rollback");
 await HttpCreateTaskSmoke.RunAsync(connection);
 await HttpAuthSmoke.RunAsync(connection);
+await HttpAccountSmoke.RunAsync(connection);
 await AuthMaintenanceSmoke.RunAsync(connection);
 await HttpDeviceSmoke.RunAsync(connection);
 await HttpTaskReadSmoke.RunAsync(connection);
@@ -165,3 +166,6 @@ await HttpNoteAttachmentSmoke.RunAsync(connection);
 await HttpGoalBreakdownSmoke.RunAsync(connection);
 await HttpAuthMatrixSmoke.RunAsync(connection);
 await AccountCleanupSmoke.RunAsync(connection, value);
+await GatewayProviderSmoke.RunAsync();
+await HttpAiGatewaySmoke.RunAsync(connection);
+await HttpAiLegacyGateSmoke.RunAsync(connection);

@@ -14,7 +14,7 @@ export interface FocusSnapshot {
 
 export interface FocusStoreOptions {
   baseUrl: () => string
-  token: () => string | null
+  signedIn: () => boolean
   read?: (key: string) => string | null
   write?: (key: string, value: string) => void
   now?: () => number
@@ -155,22 +155,20 @@ export function createFocusStore(bridge: DesktopBridge, options: FocusStoreOptio
     seconds.value = elapsedSeconds(snapshot.value, current)
   }
 
-  function requireToken(): string | null {
-    const token = options.token()
-    if (!token) {
+  function requireSignedIn(): boolean {
+    if (!options.signedIn()) {
       error.value = 'FOCUS_SIGNED_OUT'
-      return null
+      return false
     }
-    return token
+    return true
   }
 
   async function start(plannedSeconds: number, taskId: string | null = null): Promise<boolean> {
-    const token = requireToken()
-    if (!token) return false
+    if (!requireSignedIn()) return false
     loading.value = true
     error.value = null
     try {
-      const created = await bridge.focusStart(options.baseUrl(), token, plannedSeconds, taskId)
+      const created = await bridge.focusStart(options.baseUrl(), plannedSeconds, taskId)
       session.value = created
       persist({
         sessionId: created.id,
@@ -199,8 +197,7 @@ export function createFocusStore(bridge: DesktopBridge, options: FocusStoreOptio
       error.value = 'FOCUS_IDLE'
       return false
     }
-    const token = requireToken()
-    if (!token) return false
+    if (!requireSignedIn()) return false
     loading.value = true
     error.value = null
     try {
@@ -208,7 +205,6 @@ export function createFocusStore(bridge: DesktopBridge, options: FocusStoreOptio
       const terminal = nextState === 'completed' || nextState === 'abandoned'
       const updated = await bridge.focusUpdate(
         options.baseUrl(),
-        token,
         current.sessionId,
         current.version,
         {
@@ -255,12 +251,11 @@ export function createFocusStore(bridge: DesktopBridge, options: FocusStoreOptio
   }
 
   async function recover(): Promise<void> {
-    const token = options.token()
-    if (!token) return
+    if (!options.signedIn()) return
     loading.value = true
     error.value = null
     try {
-      const sessions = await bridge.focusList(options.baseUrl(), token, 20)
+      const sessions = await bridge.focusList(options.baseUrl(), 20)
       const open = sessions.find((candidate) => candidate.state === 'active' || candidate.state === 'paused')
       if (!open) {
         session.value = null
@@ -324,20 +319,18 @@ export function createFocusStore(bridge: DesktopBridge, options: FocusStoreOptio
   }
 
   async function loadRecent(limit = 20): Promise<void> {
-    const token = requireToken()
-    if (!token) return
+    if (!requireSignedIn()) return
     try {
-      recent.value = await bridge.focusList(options.baseUrl(), token, limit)
+      recent.value = await bridge.focusList(options.baseUrl(), limit)
     } catch (failure) {
       error.value = errorCode(failure)
     }
   }
 
   async function loadTaskHistory(taskId: string, limit = 50): Promise<void> {
-    const token = requireToken()
-    if (!token) return
+    if (!requireSignedIn()) return
     try {
-      const page = await bridge.focusPage(options.baseUrl(), token, { limit, taskId })
+      const page = await bridge.focusPage(options.baseUrl(), { limit, taskId })
       taskHistory.value = { ...taskHistory.value, [taskId]: page.items }
       taskCursors.value = { ...taskCursors.value, [taskId]: page.nextCursor }
     } catch (failure) {
@@ -348,10 +341,9 @@ export function createFocusStore(bridge: DesktopBridge, options: FocusStoreOptio
   async function loadMoreTaskHistory(taskId: string): Promise<void> {
     const cursor = taskCursors.value[taskId]
     if (!cursor) return
-    const token = requireToken()
-    if (!token) return
+    if (!requireSignedIn()) return
     try {
-      const page = await bridge.focusPage(options.baseUrl(), token, { limit: 50, taskId, cursor })
+      const page = await bridge.focusPage(options.baseUrl(), { limit: 50, taskId, cursor })
       taskHistory.value = {
         ...taskHistory.value,
         [taskId]: [...(taskHistory.value[taskId] ?? []), ...page.items]
@@ -383,10 +375,9 @@ export function createFocusStore(bridge: DesktopBridge, options: FocusStoreOptio
   }
 
   async function loadStats(from: string, to: string, timeZone: string): Promise<void> {
-    const token = requireToken()
-    if (!token) return
+    if (!requireSignedIn()) return
     try {
-      stats.value = await bridge.focusStats(options.baseUrl(), token, from, to, timeZone)
+      stats.value = await bridge.focusStats(options.baseUrl(), from, to, timeZone)
     } catch (failure) {
       error.value = errorCode(failure)
     }

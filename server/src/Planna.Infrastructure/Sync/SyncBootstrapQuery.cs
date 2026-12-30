@@ -20,7 +20,9 @@ public sealed class SyncBootstrapQuery(string connectionString) : ISyncBootstrap
         """;
 
     private const string ListSql = """
-        SELECT id AS "Id", name AS "Name", kind AS "Kind", version AS "Version"
+        SELECT id AS "Id", name AS "Name", kind AS "Kind", version AS "Version",
+            description AS "Description", color AS "Color", icon AS "Icon", parent_id AS "ParentId",
+            layout AS "Layout", sort_order AS "SortOrder"
         FROM task_lists
         WHERE owner_id = @OwnerId AND deleted_at IS NULL
         ORDER BY sort_order, id
@@ -43,7 +45,8 @@ public sealed class SyncBootstrapQuery(string connectionString) : ISyncBootstrap
         var tasks = taskRows.Select(row => new TaskReadView(row.Id, row.ListId, row.Title, row.Description,
             row.Status, row.Priority, AsInstant(row.StartAt), AsInstant(row.DueAt), row.DueLocalDate,
             row.AllDay, row.TimeZone, row.EstimateMinutes, AsInstant(row.CompletedAt), row.Version)).ToList();
-        var lists = listRows.Select(row => new TaskListView(row.Id, row.Name, row.Kind, row.Version)).ToList();
+        var lists = listRows.Select(row => new TaskListView(row.Id, row.Name, row.Kind, row.Version,
+            row.Description, row.Color, row.ParentId, row.Layout, row.SortOrder, row.Icon)).ToList();
         var cursor = new SyncPageCursor(revision, int.MaxValue).Encode();
         return new SyncBootstrapResponse(cursor, null, tasks, lists);
     }
@@ -75,5 +78,11 @@ public sealed class SyncBootstrapQuery(string connectionString) : ISyncBootstrap
         public string Name { get; set; } = "";
         public string Kind { get; set; } = "custom";
         public long Version { get; set; }
+        public string Description { get; set; } = "";
+        public string? Color { get; set; }
+        public string? Icon { get; set; }
+        public Guid? ParentId { get; set; }
+        public string Layout { get; set; } = "list";
+        public decimal SortOrder { get; set; }
     }
 }

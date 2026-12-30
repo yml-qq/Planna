@@ -10,6 +10,10 @@ public sealed class AuthContext(DbContextOptions<AuthContext> options) : DbConte
     public DbSet<RefreshTokenRow> RefreshTokens => Set<RefreshTokenRow>();
     public DbSet<LoginEmailOutboxRow> EmailOutbox => Set<LoginEmailOutboxRow>();
     public DbSet<LoginFailureRow> LoginFailures => Set<LoginFailureRow>();
+    public DbSet<RegistrationResultRow> RegistrationResults => Set<RegistrationResultRow>();
+    public DbSet<PasswordResetResultRow> PasswordResetResults => Set<PasswordResetResultRow>();
+    public DbSet<PasswordChangeResultRow> PasswordChangeResults => Set<PasswordChangeResultRow>();
+    public DbSet<EmailChangeResultRow> EmailChangeResults => Set<EmailChangeResultRow>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -19,6 +23,9 @@ public sealed class AuthContext(DbContextOptions<AuthContext> options) : DbConte
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.Email).HasColumnName("email");
+            e.Property(x => x.Nickname).HasColumnName("nickname");
+            e.Property(x => x.PasswordHash).HasColumnName("password_hash");
+            e.Property(x => x.EmailVerifiedAt).HasColumnName("email_verified_at");
             e.Property(x => x.DeletedAt).HasColumnName("deleted_at");
         });
         model.Entity<LoginChallengeRow>(e =>
@@ -27,6 +34,8 @@ public sealed class AuthContext(DbContextOptions<AuthContext> options) : DbConte
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.Email).HasColumnName("email");
+            e.Property(x => x.Purpose).HasColumnName("purpose");
+            e.Property(x => x.UserId).HasColumnName("user_id");
             e.Property(x => x.RequestKey).HasColumnName("request_key");
             e.Property(x => x.CodeHash).HasColumnName("code_hash");
             e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
@@ -46,6 +55,7 @@ public sealed class AuthContext(DbContextOptions<AuthContext> options) : DbConte
             e.Property(x => x.Platform).HasColumnName("platform");
             e.Property(x => x.RefreshTokenHash).HasColumnName("refresh_token_hash");
             e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+            e.Property(x => x.RefreshExpiresAt).HasColumnName("refresh_expires_at");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.Version).HasColumnName("version");
             e.Property(x => x.RevocationKey).HasColumnName("revocation_key");
@@ -85,6 +95,43 @@ public sealed class AuthContext(DbContextOptions<AuthContext> options) : DbConte
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.IpHash).HasColumnName("ip_hash");
             e.Property(x => x.DeviceHash).HasColumnName("device_hash");
+            e.Property(x => x.EmailHash).HasColumnName("email_hash");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+        model.Entity<RegistrationResultRow>(e =>
+        {
+            e.ToTable("auth_registration_results", t => t.ExcludeFromMigrations());
+            e.HasKey(x => x.RequestKey);
+            e.Property(x => x.RequestKey).HasColumnName("request_key");
+            e.Property(x => x.RequestHash).HasColumnName("request_hash");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+        model.Entity<PasswordResetResultRow>(e =>
+        {
+            e.ToTable("auth_password_reset_results", t => t.ExcludeFromMigrations());
+            e.HasKey(x => x.RequestKey);
+            e.Property(x => x.RequestKey).HasColumnName("request_key");
+            e.Property(x => x.RequestHash).HasColumnName("request_hash");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+        model.Entity<PasswordChangeResultRow>(e =>
+        {
+            e.ToTable("auth_password_change_results", t => t.ExcludeFromMigrations());
+            e.HasKey(x => x.RequestKey);
+            e.Property(x => x.RequestKey).HasColumnName("request_key");
+            e.Property(x => x.RequestHash).HasColumnName("request_hash");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+        model.Entity<EmailChangeResultRow>(e =>
+        {
+            e.ToTable("auth_email_change_results", t => t.ExcludeFromMigrations());
+            e.HasKey(x => x.RequestKey);
+            e.Property(x => x.RequestKey).HasColumnName("request_key");
+            e.Property(x => x.RequestHash).HasColumnName("request_hash");
+            e.Property(x => x.UserId).HasColumnName("user_id");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
         });
     }
@@ -94,6 +141,9 @@ public sealed class AuthUserRow
 {
     public Guid Id { get; set; }
     public string Email { get; set; } = "";
+    public string Nickname { get; set; } = "";
+    public string? PasswordHash { get; set; }
+    public DateTimeOffset? EmailVerifiedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
 }
 
@@ -101,6 +151,8 @@ public sealed class LoginChallengeRow
 {
     public Guid Id { get; set; }
     public string Email { get; set; } = "";
+    public string Purpose { get; set; } = "login_code";
+    public Guid? UserId { get; set; }
     public Guid RequestKey { get; set; }
     public string CodeHash { get; set; } = "";
     public DateTimeOffset ExpiresAt { get; set; }
@@ -119,6 +171,7 @@ public sealed class DeviceSessionRow
     public string Platform { get; set; } = "";
     public string RefreshTokenHash { get; set; } = "";
     public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset RefreshExpiresAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public int Version { get; set; } = 1;
     public Guid? RevocationKey { get; set; }
@@ -152,5 +205,38 @@ public sealed class LoginFailureRow
     public Guid Id { get; set; }
     public string IpHash { get; set; } = "";
     public string DeviceHash { get; set; } = "";
+    public string? EmailHash { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class RegistrationResultRow
+{
+    public Guid RequestKey { get; set; }
+    public string RequestHash { get; set; } = "";
+    public Guid UserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class PasswordResetResultRow
+{
+    public Guid RequestKey { get; set; }
+    public string RequestHash { get; set; } = "";
+    public Guid UserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class PasswordChangeResultRow
+{
+    public Guid RequestKey { get; set; }
+    public string RequestHash { get; set; } = "";
+    public Guid UserId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class EmailChangeResultRow
+{
+    public Guid RequestKey { get; set; }
+    public string RequestHash { get; set; } = "";
+    public Guid UserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

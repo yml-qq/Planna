@@ -19,6 +19,7 @@ public static class AiEndpoints
             .WithName("PreviewGoalBreakdown");
         group.MapPost("/plans", ProposePlan).WithName("ProposeAiPlan");
         group.MapPost("/plans/{planId}/apply", ApplyPlan).WithName("ApplyAiPlan");
+        group.MapAiGatewayEndpoints();
         return app;
     }
 
@@ -26,8 +27,11 @@ public static class AiEndpoints
     {
         if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var owner) || owner == Guid.Empty)
             return Error(http, 401, "UNAUTHORIZED");
-        if (http.RequestServices.GetService<IPlanScheduler>() is null)
+        if (http.RequestServices.GetService<IPlanScheduler>() is not { } scheduler)
             return Error(http, 503, "AI_UNAVAILABLE");
+        if (scheduler.UsesExternalModel &&
+            !await HasGatewayScopes(http, owner, [AiGatewayScopes.TasksRead, AiGatewayScopes.CalendarRead]))
+            return Error(http, 403, "AI_SCOPE_DENIED");
         var command = http.RequestServices.GetRequiredService<IProposePlan>();
         var result = await command.ExecuteAsync(owner, request, ct);
         return result.Status switch
@@ -70,8 +74,16 @@ public static class AiEndpoints
         if (!Guid.TryParse(taskId, out var id) || id == Guid.Empty) return Error(http, 400, "INVALID_TASK_ID");
         if (!Guid.TryParse(http.User.FindFirstValue("sub"), out var owner) || owner == Guid.Empty)
             return Error(http, 401, "UNAUTHORIZED");
-        if (http.RequestServices.GetService<IAiBreakdownProvider>() is null)
+        if (http.RequestServices.GetService<IAiBreakdownProvider>() is not { } provider)
             return Error(http, 503, "AI_UNAVAILABLE");
+        if (provider.UsesExternalModel)
+        {
+            var scopes = string.IsNullOrWhiteSpace(request.Guidance)
+                ? new List<string> { AiGatewayScopes.TasksRead }
+                : [AiGatewayScopes.TasksRead, AiGatewayScopes.InputCurrent];
+            if (!await HasGatewayScopes(http, owner, scopes))
+                return Error(http, 403, "AI_SCOPE_DENIED");
+        }
         if (!Guid.TryParse(http.Request.Headers["Idempotency-Key"], out var mutation) || mutation == Guid.Empty)
             return Error(http, 400, "INVALID_IDEMPOTENCY_KEY");
         var command = http.RequestServices.GetRequiredService<ICreateBreakdown>();
@@ -92,6 +104,14 @@ public static class AiEndpoints
             return Error(http, 422, "INVALID_GUIDANCE");
         if (http.RequestServices.GetService<IAiBreakdownProvider>() is not { } provider)
             return Error(http, 503, "AI_UNAVAILABLE");
+        if (provider.UsesExternalModel)
+        {
+            var scopes = string.IsNullOrWhiteSpace(request.Guidance)
+                ? new List<string> { AiGatewayScopes.GoalsRead }
+                : [AiGatewayScopes.GoalsRead, AiGatewayScopes.InputCurrent];
+            if (!await HasGatewayScopes(http, owner, scopes))
+                return Error(http, 403, "AI_SCOPE_DENIED");
+        }
         var goalResult = await goals.GetAsync(owner, id, ct);
         if (goalResult.Status != GoalStatus.Ok || goalResult.Goal is null)
             return Error(http, 404, "GOAL_NOT_FOUND");
@@ -199,19 +219,29 @@ public static class AiEndpoints
         try { _ = TimeZoneInfo.FindSystemTimeZoneById(request.Context.TimeZone); }
         catch (TimeZoneNotFoundException) { return Error(http, 400, "INVALID_TIME_ZONE"); }
         catch (InvalidTimeZoneException) { return Error(http, 400, "INVALID_TIME_ZONE"); }
-        if (request.AllowedScopes is { Count: > 0 } scopes)
-        {
-            if (scopes.Distinct().Any(scope => !AiConsentScopes.IsKnown(scope)) ||
-                !scopes.Contains("task_drafts"))
-                return Error(http, 403, "AI_SCOPE_DENIED");
-            var consent = await http.RequestServices.GetRequiredService<IAiConsent>().GetAsync(owner, ct);
-            var granted = consent.View?.AllowedScopes ?? [];
-            if (!scopes.Distinct().All(granted.Contains)) return Error(http, 403, "AI_SCOPE_DENIED");
-        }
+        if (request.AllowedScopes is not { Count: > 0 } scopes ||
+            scopes.Distinct().Any(scope => !AiConsentScopes.IsKnown(scope)) ||
+            !scopes.Contains("task_drafts"))
+            return Error(http, 403, "AI_SCOPE_DENIED");
+        var consent = await http.RequestServices.GetRequiredService<IAiConsent>().GetAsync(owner, ct);
+        var granted = consent.View?.AllowedScopes ?? [];
+        if (!scopes.Distinct().All(granted.Contains)) return Error(http, 403, "AI_SCOPE_DENIED");
+        if (provider.UsesExternalModel &&
+            !(consent.View?.GatewayScopes ?? []).Contains(AiGatewayScopes.InputCurrent))
+            return Error(http, 403, "AI_SCOPE_DENIED");
 
         var result = await provider.ParseAsync(
             new AiParseInput(text, request.Context.Now.Value, request.Context.TimeZone), ct);
         return TypedResults.Ok(result);
+    }
+
+    private static async Task<bool> HasGatewayScopes(HttpContext http, Guid owner, IReadOnlyList<string> required)
+    {
+        if (required.Count == 0) return true;
+        var consent = await http.RequestServices.GetRequiredService<IAiConsent>()
+            .GetAsync(owner, http.RequestAborted);
+        var granted = consent.View?.GatewayScopes ?? [];
+        return required.All(granted.Contains);
     }
 
     private static IResult Error(HttpContext http, int status, string code, object? details = null)

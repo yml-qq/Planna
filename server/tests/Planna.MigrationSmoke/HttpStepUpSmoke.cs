@@ -186,7 +186,7 @@ internal static class HttpStepUpSmoke
     {
         public List<string> Codes { get; } = [];
 
-        public Task SendAsync(string email, string code, CancellationToken ct)
+        public Task SendAsync(string email, string? nickname, string code, string purpose, CancellationToken ct)
         {
             Codes.Add(code);
             return Task.CompletedTask;

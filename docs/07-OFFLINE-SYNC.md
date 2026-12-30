@@ -6,7 +6,7 @@
 
 ## 2. 本地数据库最小模式
 
-`local_tasks`（server_version、local_revision、dirty 标记、deleted_at、显示字段）、`local_lists`、`local_tags`、`outbox`、`sync_state`（cursor,last_sync_at,bootstrap_epoch）、`conflicts`、`reminder_queue`。outbox 包括 `mutation_id,entity_id,entity_type,op,base_version,payload,created_at,attempt_count,next_retry_at,state`。
+`local_tasks`（server_version、local_revision、dirty 标记、deleted_at、显示字段）、`local_lists`（name、description、color、parent_id、layout、sort_order、version、deleted_at）、`local_tags`、`outbox`、`sync_state`（cursor,last_sync_at,bootstrap_epoch）、`conflicts`、`reminder_queue`。outbox 包括 `mutation_id,entity_id,entity_type,op,base_version,payload,created_at,attempt_count,next_retry_at,state`。
 
 同一 UI 操作必须用一笔 SQLite 事务同时更新本地实体和加入 outbox，避免任务可见但出站操作丢失。禁止 UI 在 API success 后才保存本地数据。
 
@@ -32,7 +32,7 @@ push worker:
     5xx/network => exponential backoff + jitter
 ```
 
-依赖顺序：先 list 再新建 task，再 steps/reminders；删除时先处理依赖关系。上传的 `base_version` 是编辑时见到的服务端版本，不能在多次本地未上传编辑中递增伪造服务端版本；可合并尚未发送且无外部引用的本地同实体 patch。
+依赖顺序：先 list 再新建 task，再 steps/reminders；删除时先处理依赖关系。`entity_type='list'` 的 upsert payload 为 `{name,description,color,parent_id,layout,sort_order}`，客户端拉取后按版本单调合并到本地清单表。 `entity_type='step'` 的 upsert payload 为 `{task_id,title,is_done,position,estimate_minutes}`；步骤使用独立版本，不改变父任务版本。上传的 `base_version` 是编辑时见到的服务端版本，不能在多次本地未上传编辑中递增伪造服务端版本；可合并尚未发送且无外部引用的本地同实体 patch。
 
 ## 4. 下载算法
 

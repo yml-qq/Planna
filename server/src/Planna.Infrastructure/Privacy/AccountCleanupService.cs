@@ -76,6 +76,7 @@ public sealed class AccountCleanupService(string connectionString, ILogger<Accou
         DELETE FROM client_mutations WHERE owner_id=@Owner;
         DELETE FROM account_exports WHERE owner_id=@Owner;
         DELETE FROM ai_consents WHERE owner_id=@Owner;
+        DELETE FROM ai_gateway_usage WHERE owner_id=@Owner;
         DELETE FROM auth_step_up_email_outbox
             WHERE challenge_id IN (SELECT id FROM auth_step_up_challenges WHERE user_id=@Owner);
         DELETE FROM auth_step_up_challenges WHERE user_id=@Owner;

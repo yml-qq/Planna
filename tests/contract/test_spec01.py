@@ -68,8 +68,16 @@ class Spec01Contracts(unittest.TestCase):
         for path, method in (
             ("/auth/step-up/challenges", "post"),
             ("/auth/step-up", "post"),
-            ("/auth/login/challenges", "post"),
+            ("/auth/register/challenges", "post"),
+            ("/auth/register", "post"),
+            ("/auth/password/reset/challenges", "post"),
+            ("/auth/password/reset", "post"),
+            ("/auth/password/change", "post"),
+            ("/auth/email/change/challenges", "post"),
+            ("/auth/email/change", "post"),
             ("/auth/login", "post"),
+            ("/auth/login/code/challenges", "post"),
+            ("/auth/login/code", "post"),
             ("/auth/refresh", "post"),
             ("/auth/devices", "get"),
             ("/auth/devices/{id}/revoke", "post"),
@@ -104,19 +112,27 @@ class Spec01Contracts(unittest.TestCase):
 
     def test_writes_require_idempotency_and_plan_full_set(self):
         api = yaml.safe_load((ROOT / "spec/openapi.yaml").read_text(encoding="utf-8"))
-        challenge = api["paths"]["/auth/login/challenges"]["post"]
-        self.assertIn("202", challenge["responses"])
-        self.assertIn("pending", challenge["responses"]["202"]["description"])
-        self.assertIn("24 hours", challenge["description"])
-        self.assertIn({"$ref": "#/components/parameters/DeviceId"}, challenge["parameters"])
-        self.assertIn("Retry-After", challenge["responses"]["429"]["headers"])
-        self.assertNotIn("503", challenge["responses"])
+        for path in ("/auth/login/code/challenges", "/auth/register/challenges"):
+            challenge = api["paths"][path]["post"]
+            self.assertIn("202", challenge["responses"])
+            self.assertIn("pending", challenge["responses"]["202"]["description"])
+            self.assertIn("24 hours", challenge["description"])
+            self.assertIn({"$ref": "#/components/parameters/DeviceId"}, challenge["parameters"])
+            self.assertIn("Retry-After", challenge["responses"]["429"]["headers"])
+            self.assertNotIn("503", challenge["responses"])
         login = api["paths"]["/auth/login"]["post"]
         self.assertIn({"$ref": "#/components/parameters/DeviceId"}, login["parameters"])
         self.assertIn("Retry-After", login["responses"]["429"]["headers"])
         self.assertIn("401", login["responses"])
         for path, method in (
-            ("/auth/login/challenges", "post"),
+            ("/auth/login/code/challenges", "post"),
+            ("/auth/register/challenges", "post"),
+            ("/auth/register", "post"),
+            ("/auth/password/reset/challenges", "post"),
+            ("/auth/password/reset", "post"),
+            ("/auth/password/change", "post"),
+            ("/auth/email/change/challenges", "post"),
+            ("/auth/email/change", "post"),
             ("/auth/step-up/challenges", "post"),
             ("/ai/tasks/{id}/breakdowns", "post"),
             ("/ai/breakdowns/{id}", "put"),
@@ -132,6 +148,100 @@ class Spec01Contracts(unittest.TestCase):
         self.assertEqual(ids["maxItems"], 20)
         self.assertIn("exact equality", ids["description"])
 
+    def test_password_account_contract(self):
+        api = yaml.safe_load((ROOT / "spec/openapi.yaml").read_text(encoding="utf-8"))
+        self.assertNotIn("/auth/login/challenges", api["paths"])
+        register = api["paths"]["/auth/register"]["post"]
+        self.assertEqual(set(register["responses"]), {"201", "400", "401", "409", "422", "429"})
+        self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"}, register["parameters"])
+        self.assertIn({"$ref": "#/components/parameters/DeviceId"}, register["parameters"])
+        self.assertEqual(register["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/RegisterRequest")
+        request = api["components"]["schemas"]["RegisterRequest"]
+        self.assertEqual(set(request["required"]), {"nickname", "email", "password", "code"})
+        self.assertFalse(request["additionalProperties"])
+        self.assertEqual(request["properties"]["password"]["minLength"], 12)
+        self.assertEqual(request["properties"]["password"]["maxLength"], 128)
+        self.assertEqual(request["properties"]["nickname"]["maxLength"], 30)
+        registration = api["components"]["schemas"]["RegistrationResponse"]
+        self.assertEqual(set(registration["required"]), {"user"})
+        self.assertIn("never returns tokens", register["description"])
+
+        login = api["paths"]["/auth/login"]["post"]
+        self.assertEqual(login["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/PasswordLoginRequest")
+        login_request = api["components"]["schemas"]["PasswordLoginRequest"]
+        self.assertEqual(set(login_request["required"]), {"email", "password", "device_name", "platform"})
+        self.assertFalse(login_request["additionalProperties"])
+        code_login = api["paths"]["/auth/login/code"]["post"]
+        self.assertEqual(code_login["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/CodeLoginRequest")
+        self.assertIn("never creates an account", code_login["description"])
+
+        auth = api["components"]["schemas"]["AuthResponse"]
+        self.assertEqual(set(auth["required"]),
+                         {"access_token", "refresh_token", "expires_in", "refresh_expires_at", "user"})
+        self.assertEqual(auth["properties"]["expires_in"]["const"], 43200)
+        self.assertEqual(auth["properties"]["user"]["$ref"], "#/components/schemas/AuthUser")
+        user = api["components"]["schemas"]["AuthUser"]
+        self.assertEqual(set(user["required"]), {"id", "email", "nickname"})
+        refresh = api["paths"]["/auth/refresh"]["post"]
+        self.assertIn("30 days", refresh["description"])
+        self.assertIn("12-hour", refresh["description"])
+
+        reset_challenge = api["paths"]["/auth/password/reset/challenges"]["post"]
+        self.assertEqual(set(reset_challenge["responses"]), {"202", "400", "422", "429"})
+        self.assertIn("Unknown emails receive the same 202", reset_challenge["description"])
+        self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"}, reset_challenge["parameters"])
+        self.assertIn("Retry-After", reset_challenge["responses"]["429"]["headers"])
+        reset = api["paths"]["/auth/password/reset"]["post"]
+        self.assertEqual(set(reset["responses"]), {"200", "400", "401", "409", "422", "429"})
+        self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"}, reset["parameters"])
+        self.assertIn({"$ref": "#/components/parameters/DeviceId"}, reset["parameters"])
+        self.assertEqual(reset["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/PasswordResetRequest")
+        reset_schema = api["components"]["schemas"]["PasswordResetRequest"]
+        self.assertEqual(set(reset_schema["required"]), {"email", "password", "code"})
+        self.assertFalse(reset_schema["additionalProperties"])
+        self.assertEqual(reset_schema["properties"]["password"]["minLength"], 12)
+        self.assertEqual(reset_schema["properties"]["password"]["maxLength"], 128)
+        self.assertEqual(api["components"]["schemas"]["PasswordResetResponse"]["required"], ["user"])
+        self.assertIn("revokes all active device sessions", reset["description"])
+        self.assertIn("24 hours", reset["description"])
+
+        change = api["paths"]["/auth/password/change"]["post"]
+        self.assertEqual(set(change["responses"]), {"200", "400", "401", "409", "422", "429"})
+        self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"}, change["parameters"])
+        self.assertIn({"$ref": "#/components/parameters/DeviceId"}, change["parameters"])
+        self.assertEqual(change["security"], [{"bearerAuth": []}])
+        self.assertEqual(change["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/ChangePasswordRequest")
+        change_schema = api["components"]["schemas"]["ChangePasswordRequest"]
+        self.assertEqual(set(change_schema["required"]), {"current_password", "new_password"})
+        self.assertFalse(change_schema["additionalProperties"])
+        self.assertEqual(change_schema["properties"]["new_password"]["minLength"], 12)
+        self.assertIn("revokes every other active device session", change["description"])
+        self.assertIn("INVALID_CURRENT_PASSWORD", change["description"])
+
+        email_challenge = api["paths"]["/auth/email/change/challenges"]["post"]
+        self.assertEqual(set(email_challenge["responses"]), {"202", "400", "401", "409", "422", "429"})
+        self.assertEqual(email_challenge["security"], [{"bearerAuth": []}])
+        self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"}, email_challenge["parameters"])
+        self.assertIn({"$ref": "#/components/parameters/DeviceId"}, email_challenge["parameters"])
+        self.assertEqual(email_challenge["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/RequestEmailChangeCodeRequest")
+        email_change = api["paths"]["/auth/email/change"]["post"]
+        self.assertEqual(set(email_change["responses"]), {"200", "400", "401", "409", "422", "429"})
+        self.assertEqual(email_change["security"], [{"bearerAuth": []}])
+        self.assertIn({"$ref": "#/components/parameters/IdempotencyKey"}, email_change["parameters"])
+        self.assertIn({"$ref": "#/components/parameters/DeviceId"}, email_change["parameters"])
+        self.assertEqual(email_change["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/ChangeEmailRequest")
+        change_email_schema = api["components"]["schemas"]["ChangeEmailRequest"]
+        self.assertEqual(set(change_email_schema["required"]), {"new_email", "current_password", "code"})
+        self.assertFalse(change_email_schema["additionalProperties"])
+        self.assertIn("revokes every other active device session", email_change["description"])
+        self.assertIn("EMAIL_UNAVAILABLE", email_change["description"])
     def test_fault_cases_are_named(self):
         cases = json.loads((ROOT / "examples/spec-01/contract-cases.json").read_text(encoding="utf-8"))["cases"]
         ids = [case["id"] for case in cases]
@@ -238,6 +348,9 @@ class Spec01Contracts(unittest.TestCase):
         body = create["requestBody"]["content"]["application/json"]["schema"]
         self.assertFalse(body["additionalProperties"])
         self.assertEqual(set(body["required"]), {"id", "name"})
+        self.assertEqual(set(body["properties"]) - {"id", "name"},
+                         {"description", "color", "icon", "parent_id", "layout", "sort_order"})
+        self.assertEqual(body["properties"]["icon"]["pattern"], '^[a-z0-9-]{1,40}$')
         detail = api["paths"]["/lists/{id}"]
         self.assertEqual(set(detail["get"]["responses"]), {"200", "400", "401", "404"})
         patch = detail["patch"]
@@ -251,8 +364,11 @@ class Spec01Contracts(unittest.TestCase):
         self.assertIn("LIST_NOT_EMPTY", delete["description"])
         self.assertIn("LIST_INBOX_PROTECTED", delete["description"])
         schema = api["components"]["schemas"]["TaskList"]
-        self.assertEqual(set(schema["required"]), {"id", "name", "kind", "version"})
+        self.assertEqual(set(schema["required"]),
+                         {"id", "name", "kind", "description", "color", "icon", "parent_id", "layout", "sort_order", "version"})
         self.assertEqual(schema["properties"]["kind"]["enum"], ["inbox", "custom"])
+        self.assertEqual(schema["properties"]["layout"]["enum"],
+                         ["list", "table", "card", "calendar"])
 
     def test_tag_contract(self):
         api = yaml.safe_load((ROOT / "spec/openapi.yaml").read_text(encoding="utf-8"))
@@ -365,7 +481,8 @@ class Spec01Contracts(unittest.TestCase):
         self.assertEqual(set(parse["responses"]), {"200", "400", "401", "403", "429", "503"})
         self.assertIn("AI_UNAVAILABLE", parse["description"])
         request = api["components"]["schemas"]["AiParseRequest"]
-        self.assertEqual(set(request["required"]), {"input", "context"})
+        self.assertEqual(set(request["required"]), {"input", "context", "allowed_scopes"})
+        self.assertEqual(request["properties"]["allowed_scopes"]["minItems"], 1)
         self.assertEqual(set(request["properties"]["context"]["required"]), {"time_zone", "now"})
         response = api["components"]["schemas"]["AiParseResponse"]
         self.assertEqual(set(response["required"]),
@@ -534,8 +651,18 @@ class Spec01Contracts(unittest.TestCase):
         self.assertTrue(scopes["uniqueItems"])
         self.assertEqual(api["components"]["schemas"]["AiConsentScope"]["enum"],
                          ["task_drafts", "plan_preview", "task_notes", "calendar_free_slots"])
+        self.assertIn("gateway_scopes", body["properties"])
+        gateway_scopes = body["properties"]["gateway_scopes"]
+        self.assertEqual(gateway_scopes["maxItems"], 5)
+        self.assertTrue(gateway_scopes["uniqueItems"])
+        self.assertEqual(gateway_scopes["items"]["$ref"], "#/components/schemas/AiGatewayScope")
+        self.assertEqual(api["components"]["schemas"]["AiGatewayScope"]["enum"],
+                         ["input.current", "tasks.read", "calendar.read", "notes.content", "goals.read"])
         view = api["components"]["schemas"]["AiConsent"]
-        self.assertEqual(set(view["required"]), {"allowed_scopes", "updated_at"})
+        self.assertEqual(set(view["required"]), {"allowed_scopes", "updated_at", "gateway_scopes"})
+        self.assertEqual(view["properties"]["gateway_scopes"]["maxItems"], 5)
+        self.assertEqual(view["properties"]["gateway_scopes"]["items"]["$ref"],
+                         "#/components/schemas/AiGatewayScope")
 
     def test_sync_pull_contract(self):
         api = yaml.safe_load((ROOT / "spec/openapi.yaml").read_text(encoding="utf-8"))
@@ -743,7 +870,7 @@ class Spec01Contracts(unittest.TestCase):
     def test_goal_breakdown_contract(self):
         api = yaml.safe_load((ROOT / "spec/openapi.yaml").read_text(encoding="utf-8"))
         operation = api["paths"]["/ai/goals/{goalId}/breakdowns/preview"]["post"]
-        self.assertEqual(set(operation["responses"]), {"200", "400", "401", "404", "422", "429", "503"})
+        self.assertEqual(set(operation["responses"]), {"200", "400", "401", "403", "404", "422", "429", "503"})
         self.assertIn("never writes", operation["description"])
         self.assertEqual(operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
                          "#/components/schemas/GoalBreakdownRequest")
@@ -819,6 +946,132 @@ class Spec01Contracts(unittest.TestCase):
                           "abandoned_sessions", "actual_seconds", "days"})
         self.assertEqual(api["components"]["schemas"]["FocusDayStat"]["required"],
                          ["date", "completed_sessions", "actual_seconds"])
+
+    def test_ai_gateway_openapi_contract(self):
+        api = yaml.safe_load((ROOT / "spec/openapi.yaml").read_text(encoding="utf-8"))
+        capabilities = api["paths"]["/ai/capabilities"]["get"]
+        self.assertEqual(set(capabilities["responses"]), {"200", "401", "429"})
+        self.assertEqual(capabilities["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/AiGatewayCapabilities")
+        config = api["paths"]["/ai/config"]["get"]
+        self.assertEqual(set(config["responses"]), {"200", "401", "429"})
+        self.assertEqual(config["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/AiGatewayConfig")
+        usage = api["paths"]["/ai/usage"]["get"]
+        self.assertEqual(set(usage["responses"]), {"200", "400", "401", "429"})
+        params = {parameter["name"]: parameter for parameter in usage["parameters"]}
+        self.assertEqual(params["limit"]["schema"]["maximum"], 100)
+        self.assertEqual(params["limit"]["schema"]["default"], 20)
+
+        inference = api["paths"]["/ai/inference"]["post"]
+        self.assertEqual(set(inference["responses"]),
+                         {"200", "400", "401", "403", "409", "422", "429", "502", "503", "504"})
+        self.assertEqual(inference["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+                         "./ai-gateway-request.schema.json")
+        ok = inference["responses"]["200"]["content"]
+        self.assertEqual(ok["application/json"]["schema"]["$ref"], "./ai-gateway-response.schema.json")
+        self.assertIn("text/event-stream", ok)
+        self.assertEqual(ok["text/event-stream"]["x-stream-event-schema"],
+                         "./ai-gateway-stream-event.schema.json")
+        self.assertIn("user_input", inference["description"])
+        self.assertIn("task_projection", inference["description"])
+        self.assertIn("note_content", inference["description"])
+        self.assertIn("persisted gateway_scopes", inference["description"])
+        self.assertIn("AI_SCOPE_DENIED", inference["description"])
+        self.assertIn("BUDGET_EXCEEDED", inference["description"])
+
+        cancel = api["paths"]["/ai/inference/{id}/cancel"]["post"]
+        self.assertEqual(set(cancel["responses"]), {"200", "400", "401", "404", "429"})
+        self.assertEqual(cancel["parameters"][0]["schema"]["format"], "uuid")
+        self.assertEqual(cancel["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+                         "#/components/schemas/AiGatewayCancelResponse")
+        for name in ("AiGatewayCapabilities", "AiGatewayConfig", "AiGatewayUsage",
+                     "AiGatewayCancelResponse", "AiGatewayModel", "AiGatewayLimits",
+                     "AiGatewayDataCategory", "AiGatewayUserBudget", "AiGatewayScope"):
+            self.assertIn(name, api["components"]["schemas"])
+
+        for path, method in (("/ai/parse", "post"),
+                             ("/ai/tasks/{id}/breakdowns", "post"),
+                             ("/ai/plans", "post"),
+                             ("/ai/goals/{goalId}/breakdowns/preview", "post")):
+            operation = api["paths"][path][method]
+            self.assertIn("external", operation["description"])
+            self.assertIn("403", operation["responses"])
+
+    def test_ai_gateway_schemas_and_shared_fixtures(self):
+        for name in ("ai-gateway-request.schema.json", "ai-gateway-response.schema.json",
+                     "ai-gateway-stream-event.schema.json", "ai-gateway-meta.schema.json"):
+            schema = SCHEMAS[name]
+            with self.subTest(schema=name):
+                Draft202012Validator.check_schema(schema)
+
+        request_schema = SCHEMAS["ai-gateway-request.schema.json"]
+        response_schema = SCHEMAS["ai-gateway-response.schema.json"]
+        stream_schema = SCHEMAS["ai-gateway-stream-event.schema.json"]
+        meta_schema = SCHEMAS["ai-gateway-meta.schema.json"]
+
+        request = json.loads((ROOT / "examples/agt-01/inference-request.json").read_text(encoding="utf-8"))
+        Draft202012Validator(request_schema, registry=REGISTRY,
+                             format_checker=FormatChecker()).validate(request)
+        response = json.loads((ROOT / "examples/agt-01/inference-response.json").read_text(encoding="utf-8"))
+        Draft202012Validator(response_schema, registry=REGISTRY,
+                             format_checker=FormatChecker()).validate(response)
+
+        stream_events = json.loads((ROOT / "examples/agt-01/stream-events.json").read_text(encoding="utf-8"))
+        self.assertEqual([item["event"] for item in stream_events],
+                         ["start", "delta", "usage", "final", "error"])
+        for item in stream_events:
+            with self.subTest(event=item["event"]):
+                Draft202012Validator(stream_schema, registry=REGISTRY,
+                                     format_checker=FormatChecker()).validate(item["data"])
+
+        for definition, filename in (("capabilities", "capabilities.json"),
+                                     ("config", "config.json"),
+                                     ("usage", "usage.json"),
+                                     ("cancel", "cancel-response.json")):
+            value = json.loads((ROOT / "examples/agt-01" / filename).read_text(encoding="utf-8"))
+            with self.subTest(definition=definition):
+                Draft202012Validator(meta_schema["$defs"][definition], registry=REGISTRY,
+                                     format_checker=FormatChecker()).validate(value)
+
+        bad = json.loads(json.dumps(request))
+        bad["data"]["system_prompt"] = "override"
+        self.assertTrue(list(Draft202012Validator(request_schema, registry=REGISTRY).iter_errors(bad)))
+        bad = json.loads(json.dumps(request))
+        del bad["allowed_scopes"]
+        self.assertTrue(list(Draft202012Validator(request_schema, registry=REGISTRY).iter_errors(bad)))
+        bad = json.loads(json.dumps(request))
+        bad["data"] = {}
+        self.assertTrue(list(Draft202012Validator(request_schema, registry=REGISTRY).iter_errors(bad)))
+        bad = json.loads(json.dumps(request))
+        bad["allowed_scopes"] = []
+        self.assertTrue(list(Draft202012Validator(request_schema, registry=REGISTRY).iter_errors(bad)))
+        bad_response = json.loads(json.dumps(response))
+        bad_response["status"] = "failed"
+        self.assertTrue(list(Draft202012Validator(response_schema, registry=REGISTRY).iter_errors(bad_response)))
+        bad_event = {"request_id": stream_events[1]["data"]["request_id"], "delta": "x"}
+        self.assertTrue(list(Draft202012Validator(stream_schema, registry=REGISTRY).iter_errors(bad_event)))
+
+        cases = json.loads((ROOT / "examples/agt-01/contract-cases.json").read_text(encoding="utf-8"))["cases"]
+        ids = {case["id"] for case in cases}
+        for expected in ("AGT01-01", "AGT01-02", "AGT01-03", "AGT01-04", "AGT01-05",
+                         "AGT01-06", "AGT01-07", "AGT01-08", "AGT01-09", "AGT01-10",
+                         "AGT01-11", "AGT01-12"):
+            self.assertIn(expected, ids)
+
+    def test_ai_gateway_shared_fixture_scope_semantics(self):
+        request = json.loads((ROOT / "examples/agt-01/inference-request.json").read_text(encoding="utf-8"))
+        self.assertEqual(request["allowed_scopes"], ["input.current"])
+        self.assertEqual(set(request["data"]), {"user_input"})
+        self.assertNotIn("note_content", request["data"])
+        response = json.loads((ROOT / "examples/agt-01/inference-response.json").read_text(encoding="utf-8"))
+        self.assertEqual(response["usage"]["total_tokens"],
+                         response["usage"]["input_tokens"] + response["usage"]["output_tokens"])
+        usage = json.loads((ROOT / "examples/agt-01/usage.json").read_text(encoding="utf-8"))
+        record = usage["records"][0]
+        self.assertNotIn("content", record)
+        self.assertNotIn("prompt", record)
+        self.assertNotIn("api_key", record)
 
 
 if __name__ == "__main__":

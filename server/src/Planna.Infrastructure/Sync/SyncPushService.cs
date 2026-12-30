@@ -44,6 +44,8 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
 
         return (mutation.EntityType, mutation.Op) switch
         {
+            ("list", "upsert") => await UpsertListAsync(ownerId, mutation, ct),
+            ("list", "delete") => await DeleteListAsync(ownerId, mutation, ct),
             ("task", "upsert") => await UpsertAsync(ownerId, mutation, ct),
             ("task", "delete") => await DeleteAsync(ownerId, mutation, ct),
             ("habit", "upsert") => await UpsertHabitAsync(ownerId, mutation, ct),
@@ -71,8 +73,10 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
 
             var title = payload.Title!.Trim();
             var timeZone = payload.TimeZone ?? "Asia/Shanghai";
+            var status = payload.Status ?? "todo";
             if (!Valid(title, payload.Description ?? "", payload.Priority ?? 0, payload.EstimateMinutes,
-                    payload.AllDay ?? false, payload.DueAt, payload.DueLocalDate, payload.StartAt, timeZone))
+                    payload.AllDay ?? false, payload.DueAt, payload.DueLocalDate, payload.StartAt, timeZone) ||
+                !ValidStatus(status))
                 return Rejected(mutation.MutationId);
 
             var now = clock.GetUtcNow();
@@ -90,6 +94,8 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
                 DueLocalDate = payload.DueLocalDate,
                 TimeZone = timeZone,
                 EstimateMinutes = payload.EstimateMinutes,
+                Status = status,
+                CompletedAt = status == "done" ? now : (DateTimeOffset?)null,
                 CreatedAt = now,
                 UpdatedAt = now
             };
@@ -111,6 +117,10 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
 
         var mergedTitle = (payload.HasTitle ? payload.Title!.Trim() : row.Title).Trim();
         var mergedDescription = payload.HasDescription ? payload.Description ?? "" : row.Description;
+        var mergedListId = payload.HasListId ? payload.ListId!.Value : row.ListId;
+        if (!await ListOwned(ownerId, mergedListId, ct)) return Rejected(mutation.MutationId);
+        var mergedStatus = payload.HasStatus ? payload.Status! : row.Status;
+        if (!ValidStatus(mergedStatus)) return Rejected(mutation.MutationId);
         var mergedPriority = payload.HasPriority ? payload.Priority!.Value : row.Priority;
         var mergedAllDay = payload.HasAllDay ? payload.AllDay!.Value : row.AllDay;
         var mergedStartAt = payload.HasStartAt ? payload.StartAt : row.StartAt;
@@ -126,12 +136,13 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
         var updatedAt = clock.GetUtcNow();
         var utcDue = mergedDueAt?.ToUniversalTime();
         var utcStart = mergedStartAt?.ToUniversalTime();
+        var completedAt = mergedStatus == "done" ? row.CompletedAt ?? updatedAt : (DateTimeOffset?)null;
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE tasks SET title={mergedTitle}, description={mergedDescription}, priority={mergedPriority}, start_at={utcStart}, due_at={utcDue}, due_local_date={mergedDueLocal}, all_day={mergedAllDay}, time_zone={mergedTimeZone}, estimate_minutes={mergedEstimate}, version={newVersion}, updated_at={updatedAt} WHERE id={mutation.EntityId}", ct);
+            $"UPDATE tasks SET list_id={mergedListId}, title={mergedTitle}, description={mergedDescription}, status={mergedStatus}, priority={mergedPriority}, start_at={utcStart}, due_at={utcDue}, due_local_date={mergedDueLocal}, all_day={mergedAllDay}, time_zone={mergedTimeZone}, estimate_minutes={mergedEstimate}, completed_at={completedAt}, version={newVersion}, updated_at={updatedAt} WHERE id={mutation.EntityId}", ct);
         var revision = await BumpRevision(ownerId, ct);
-        var view = new TaskReadView(mutation.EntityId, row.ListId, mergedTitle, mergedDescription, row.Status,
+        var view = new TaskReadView(mutation.EntityId, mergedListId, mergedTitle, mergedDescription, mergedStatus,
             mergedPriority, utcStart, utcDue, mergedDueLocal, mergedAllDay, mergedTimeZone, mergedEstimate,
-            row.CompletedAt, newVersion);
+            completedAt, newVersion);
         db.Changes.Add(Change(ownerId, revision, "task", mutation.EntityId, "upsert", newVersion, ToJson(view), updatedAt));
         db.Mutations.Add(Mutation(ownerId, mutation, view, updatedAt));
         await db.SaveChangesAsync(ct);
@@ -170,13 +181,16 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
         return new SyncPushResult(mutation.MutationId, "accepted", newVersion, tombstone, false);
     }
 
+    private static bool ValidStatus(string status) =>
+        status is "todo" or "in_progress" or "done" or "archived";
+
     private async Task<bool> ListOwned(Guid ownerId, Guid listId, CancellationToken ct) =>
         await db.Lists.AsNoTracking().AnyAsync(x => x.Id == listId && x.OwnerId == ownerId && x.DeletedAt == null, ct);
 
     private static bool Valid(string title, string description, short priority, short? estimate,
         bool allDay, DateTimeOffset? dueAt, DateOnly? dueLocalDate, DateTimeOffset? startAt, string timeZone)
     {
-        if (title.Length is < 1 or > 500 || description.Length > 20000 || priority is < 0 or > 3 ||
+        if (title.Length is < 1 or > 500 || description.Length > 20000 || priority is < 0 or > 4 ||
             estimate is < 1 or > 1440 || string.IsNullOrWhiteSpace(timeZone) ||
             allDay && dueAt is not null || !allDay && dueLocalDate is not null ||
             dueAt < startAt)
@@ -241,6 +255,8 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
     {
         public Guid? ListId { get; set; }
         public bool HasListId { get; set; }
+        public string? Status { get; set; }
+        public bool HasStatus { get; set; }
         public string? Title { get; set; }
         public bool HasTitle { get; set; }
         public string? Description { get; set; }
@@ -271,6 +287,24 @@ public sealed partial class SyncPushService(TaskWriteContext db, TimeProvider cl
                 var value = property.Value;
                 switch (property.Name)
                 {
+                    case "id":
+                        if (value.ValueKind != JsonValueKind.String || !value.TryGetGuid(out var id) ||
+                            id == Guid.Empty) return false;
+                        break;
+                    case "status":
+                        if (value.ValueKind != JsonValueKind.String) return false;
+                        payload.Status = value.GetString();
+                        payload.HasStatus = true;
+                        break;
+                    case "version":
+                        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out _)) return false;
+                        break;
+                    case "updated_at":
+                        if (value.ValueKind != JsonValueKind.String) return false;
+                        break;
+                    case "deleted_at":
+                        if (value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) return false;
+                        break;
                     case "list_id":
                         if (value.ValueKind != JsonValueKind.String || !value.TryGetGuid(out var listId) ||
                             listId == Guid.Empty) return false;
